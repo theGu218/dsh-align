@@ -1,4 +1,7 @@
 import { isAbsolute, resolve } from 'node:path'
+import { memory } from './memory.js'
+import { commitment } from './planning.js'
+import { guidance, installTools, reminder, toolNames } from './tools.js'
 
 export const name = 'dsh-align'
 
@@ -14,9 +17,9 @@ function installDialogue(ctx: any): void {
     if (!agent || installed.has(agent)) return
     const prompt = agent.ctx.get('systemPrompt')
     if (!prompt?.section) return
-    agent.ctx.effect(() => prompt.section({ name: 'align-dialogue', order: 160, text: dialogue }), 'Align 对话')
+    agent.ctx.effect(() => prompt.section({ name: 'align-dialogue', order: 160, text: dialogue + '\n' + guidance }), 'Align 对话')
     agent.ctx.effect(() => prompt.section({
-      name: 'align-turn', order: 161, text: () => turnHint(agent.session)
+      name: 'align-turn', order: 161, text: () => [turnHint(agent.session),reminder(agent.session)].filter(Boolean).join('\n')
     }), 'Align 本轮提示')
     installed.add(agent)
   }
@@ -34,7 +37,7 @@ interface Event {
   type: string
   data: Message & { message?: Message, inserted?: Message[] }
 }
-interface Session { header: {id: string, cwd: string, parentSession?: string}, snapshotEvents(): Event[] }
+export interface Session { header: {id: string, cwd: string, parentSession?: string}, snapshotEvents(): Event[] }
 interface Invocation { agent?: {session?: Session}, name: string, arguments: Edit }
 
 function visible(message?: Message): string {
@@ -108,45 +111,60 @@ function matchesScope(text: string, cwd: string, edit: Edit, plan?: string): boo
     && from === edit.old_string && to === edit.new_string
 }
 
-function permit(session: Session, args: Edit): number | undefined {
-  if (!session.header.id || !isAbsolute(session.header.cwd) || session.header.parentSession) return
+function currentTurn(session: Session) {
   const events = session.snapshotEvents()
-  if (events.some((e,i) => !Number.isSafeInteger(e.seq) || (i > 0 && events[i-1].seq >= e.seq))) return
+  if (events.some((e,i) => !Number.isSafeInteger(e.seq) || (i > 0 && events[i-1].seq >= e.seq))) throw Error('会话事件顺序异常')
   const users = events.filter(e => e.type === 'user/message' && userInput(e.data))
   const latest = users.at(-1)
-  if (!latest || !complete(latest.data)) return
+  if (!latest || !complete(latest.data)) throw Error('缺少完整用户消息')
   // 消息到达与编入下一步上下文之间也要撤销。下一步再按最新完整输入评估。
   if (events.some(e => e.seq > latest.seq && e.type === 'agent/inbox/spliced'
-      && e.data.inserted?.some(userInput))) return
-  const user = visible(latest.data)
+      && e.data.inserted?.some(userInput))) throw Error('新消息待处理')
+  const prior = users.at(-2)
+  const response = events.findLast(e => e.type === 'assistant/message' && e.seq > (prior?.seq ?? -1) && e.seq < latest.seq)
+  return {users,prior,seq:latest.seq,text:visible(latest.data),previous:visible(response?.data.message),
+    responseSeq:response?.seq,lastEvent:events.at(-1)!.seq}
+}
+
+function permit(session: Session, args: Edit): number | undefined {
+  if (!session.header.id || !isAbsolute(session.header.cwd) || session.header.parentSession) return
+  const {users,prior,seq,text:user,previous:plan,responseSeq} = currentTurn(session)
   const cwd = session.header.cwd
   // 未解除的暂停不能被后续简短答复或小改覆盖。
   const paused = users.slice(0,-1).some(e => /不要执行|先别|别动|暂停|停一下|禁止修改|不许|先等等/.test(visible(e.data)))
   const resume = /^恢复执行[，,。]\s*/.exec(user)
   if (paused && !resume) return
   const request = user.slice(resume?.[0].length ?? 0)
-  if (matchesScope(request, cwd, args)) return latest.seq
-
-  const prior = users.at(-2)
-  if (!prior || !complete(prior.data)) return
-  const response = events.findLast(e => e.type === 'assistant/message' && e.seq > prior.seq && e.seq < latest.seq)
-  if (!response) return
-  const plan = visible(response.data.message)
-  if (plan && approved(request, plan) && matchesScope(visible(prior.data), cwd, args, plan)) return latest.seq
+  const store = memory(session.header)
+  const view = store.read()
+  if (!view.steps.length && !view.items.some(commitment) && matchesScope(request, cwd, args)) return seq
+  if (!prior || !complete(prior.data) || !plan || !approved(request, plan) || !matchesScope(visible(prior.data), cwd, args, plan)) return
+  if (view.steps.length || view.items.some(commitment)) {
+    // B 不扩展 A 的编辑能力。只校验已展示、单步且与当前基线一致的样例。
+    if (!view.current || view.steps.length !== 1 || view.proposed === undefined || responseSeq === undefined || responseSeq <= view.proposed
+      || view.items.some(i=>i.kind === '待确认' && i.priority === '核心')) return
+    const [step] = view.steps
+    const shown = plan.replace(/[`*]/g,'')
+    if (resolve(cwd,step.scope) !== resolve(cwd,args.file_path) ||
+        ![step.title,step.scope,step.check,...view.items.filter(commitment).map(i=>i.text)].every(t=>shown.includes(t))) return
+    store.consume(view.version,seq)
+  }
+  return seq
 }
 
 export function apply(ctx: any, _config: unknown): void {
   installDialogue(ctx)
+  installTools(ctx,currentTurn)
   const consumed = new WeakMap<Session, number>()
   ctx.on('tools/pre-execute', (exec: Invocation, next: () => unknown) => {
-    if (['read','glob','grep','read_image'].includes(exec.name)) return next()
+    if (['read','glob','grep','read_image',...toolNames].includes(exec.name)) return next()
     const session = exec.agent?.session
     if (exec.name === 'edit' && session) {
       let seq: number | undefined
       try {
         seq = permit(session, exec.arguments)
-      } catch {
-        return { kind: 'deny', reason: 'Align：无法核实宿主事件，已暂停编辑。' }
+      } catch (error) {
+        return { kind: 'deny', reason: 'Align：已暂停编辑。' + String(error) }
       }
       if (seq !== undefined && consumed.get(session) !== seq) {
         consumed.set(session, seq)
