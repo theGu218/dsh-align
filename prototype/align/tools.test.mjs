@@ -277,6 +277,27 @@ test('纯计划提示限制工具，回答待确认项不需要用户说“替�
   assert.doesNotMatch(h.hint(),/保存位置未定/)
 })
 
+test('D 信息不足也能保存讨论草案，清楚指出缺项，不把讨论范围当文件或请求开工',async()=>{
+  const h=harness()
+  h.user('请记录约束并整理正式计划。只在本地保存。只做计划，不改业务文件。')
+  await h.call('align_read')
+  assert.ok((await h.call('align_record',goal)).ok)
+  const pending=await h.call('align_record',{...goal,id:'task',kind:'待确认',text:'交付目标未明确'})
+  assert.match(pending.message,/讨论草案/)
+  const plan=await h.call('align_plan',{steps:[{...step,title:'确认保存范围',scope:'仅讨论',check:'用户说明需要保存哪些数据'}]})
+  assert.ok(plan.ok,plan.message)
+  assert.doesNotMatch(plan.message,/\bkeep\b|\bedit\b|用户指定优先|返工代价高/)
+  for (const text of [plan.message,(await h.call('align_read')).message,h.hint()]) {
+    assert.match(text,/讨论草案/)
+    assert.match(text,/交付目标未明确/)
+    assert.doesNotMatch(text,/只改下列文件|展示可执行计划/)
+  }
+  h.assistant(plan.message)
+  h.user('可以开始了')
+  assert.equal((await h.call('align_start')).ok,false)
+  assert.equal((await h.call('edit',edit)).kind,'deny')
+})
+
 test('后续把本会话约束提升为长期约束，原会话与新会话各只见一份',async()=>{
   const h = harness()
   h.user('只在本地保存')

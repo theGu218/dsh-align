@@ -1,9 +1,22 @@
 {
   "name": "@thegu218/dsh-align",
+  "version": "0.0.0-stage-d.2",
+  "description": "DSH Align 隔离评估版，先核对需求，再按授权逐步执行和验收",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "exports": {
+    ".": "./dist/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["dist/*.js", "cordis.patch.yml", "locale/zh.json", "icon.svg", "LICENSE"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "scripts": {
+    "prepack": "npm run build",
     "build": "tsc -p tsconfig.json",
+    "test:pack": "npm run build && node pack-test.mjs",
     "test": "npm run build && node --test test.mjs memory.test.mjs planning.test.mjs tools.test.mjs workspace.test.mjs"
   }
 }

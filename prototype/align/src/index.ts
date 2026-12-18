@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from 'node:path'
 import { memory } from './memory.js'
-import { beforeWrite } from './execution.js'
+import { beforeWrite, discussionOnly } from './execution.js'
 import { commitment } from './planning.js'
 import { guidance, installTools, reminder, toolNames } from './tools.js'
 
@@ -8,7 +8,7 @@ export const name = 'dsh-align'
 
 const dialogue = `## DSH Align 协作约定
 普通问答直接回答，无需工具或计划。用户只表达想法、征求意见、问能否做或让你分析时，先交流，不写文件、不运行命令、不自行调查本机环境。
-对模糊需求，先用一两句人话复述目的和边界。只处理最影响方向的一件事，给出推荐及理由，最多问一个问题。明确区分已知事实、建议和未确认的假设。不要自行确定技术栈、连接方式或额外功能。暂缓的功能保留到以后。用户没主意时给一个可选的默认方案，解释取舍，不催开工。构思阶段每次尽量在 180 字内，不罗列参数。
+对模糊需求，先用一句人话复述目的和边界。优先澄清用户实际要看到的结果，技术选型和连接方式留到后面。留意顺口提到的使用场景，解释它可能带来的一个后果，给出有理由的建议，最多问一个问题。明确区分已知事实、建议和未确认的假设。暂缓的功能留到以后。用户没主意时给一个可选的默认方案，解释取舍，不催开工。构思阶段每次尽量在 120 字内，不列技术清单。
 结合你上一条可见答复，判断用户同意了什么。评价方案、选择细节后的“可以”“就这样吧”只确认该决定。只有明确指示开工，或完整计划后对是否开工的直接肯定答复，才按计划做。注意否定、引用、改口和暂停。喊停时停止新操作，说明已有结果。不要催促批准。
 未建档的单处小改仅支持当前目录一个 .txt 或 .md 文件的一处明确文字替换。展示此类计划时用“只把 文件名 中的 原词 改成 新词”说明范围，并说清读回验收和其他内容不动。用户指定了末句就原样放在最后一行。用户直接点名的低风险小改或已授权的单处替换，直接用 read → edit（只传要替换的词）→ read，核对其余内容不变。
 多文件修改走正式计划。每步 scope 只填一个相对文件名，check 可用“包含「目标词」；不含「原词」”。把 align_plan 返回的展示段落完整原样给用户看，保留顺序和验收文字。获得开工指令后调用 align_start 一次。按当前步骤 read → edit（仅替换唯一原文，新建文件才用 write）→ align_check。通过就直接做下一步，无需再请示。失败先说明证据并在范围内修复，未验证不可声称通过。暂停后核对进度，用户明确恢复执行才再次调用 align_start。勿用 shell 或补丁，遭拒时说明原因，不换工具重试。不向用户讲内部规则。`
@@ -72,8 +72,17 @@ function turnHint(session: Session): string {
     if (/不可以开始|先别动|先等等|停止|停一下|别改/.test(reply)) {
       return '本轮暂停。只根据历史说明实际进展，不再调用工具。'
     }
+    if (/仅讨论|只讨论|只复述/.test(reply) && /展示|复述|照读/.test(reply)) {
+      return '本轮只复述用户已给出的内容，保持指定的末句，不调用工具，不重复列出同一信息。'
+    }
     if (/只做计划|整理正式计划|只出计划|仅做计划/.test(reply)) {
-      return '本轮仅用 align_read、align_record、align_plan，不运行命令或查询环境。未来设想不引用到本期步骤。清楚说明计划和未确定事项即可。'
+      return '本轮仅用 align_read、align_record、align_plan，不运行命令或查询环境。未来设想不引用到本期步骤。即使目标未定，也先用 align_plan 保存一份简短讨论草案，列出如何澄清和核对已知约束。不得虚构业务需求。'
+    }
+    if (!/开工|开始执行|直接做|动手|帮我改|请修改/.test(reply)) {
+      if (/不知道|没主意|没想好|没什么想法/.test(reply))
+        return '只针对上一轮最关键的选择给一个可以调整的默认建议，解释好处和代价。仍是建议，不记作决定，不追问技术细节。'
+      if (/想做|想弄|想开发|打算做|想设计/.test(reply))
+        return '还在构思。先复述用户明确想要的结果。使用场景只提示潜在需求，不能自行增加功能。例如长时间运行不代表用户要保存历史，应先问事后是否需要回看。只问一个关于使用结果的问题，暂不谈接线、协议或选型，不调用工具。'
     }
     return ''
   } catch {
@@ -152,7 +161,7 @@ function permit(session: Session, args: Edit): number | undefined {
   const request = user.slice(resume?.[0].length ?? 0)
   const store = memory(session.header)
   const view = store.read()
-  if (view.run) return
+  if (view.run || discussionOnly(view)) return
   if (!view.steps.length && !view.items.some(commitment) && matchesScope(request, cwd, args)) return seq
   if (!prior || !complete(prior.data) || !plan || !approved(request, plan) || !matchesScope(visible(prior.data), cwd, args, plan)) return
   if (view.steps.length || view.items.some(commitment)) {
@@ -174,6 +183,7 @@ export function apply(ctx: any, config: unknown): void {
   const trusted = Array.isArray(files) ? files.filter(f=>typeof f==='string') : []
   installTools(ctx,currentTurn,trusted)
   const consumed = new WeakMap<Session, number>()
+  // 让宿主和优先处理输入的插件先入队。抢在它们之前判定会漏掉刚到达的停止消息。
   ctx.on('tools/pre-execute', (exec: Invocation, next: () => unknown) => {
     if (['read','glob','grep','read_image',...toolNames].includes(exec.name)) return next()
     const session = exec.agent?.session
@@ -197,5 +207,5 @@ export function apply(ctx: any, config: unknown): void {
       }
     }
     return {kind:'deny', reason:'Align：没有匹配本次操作的授权。保持讨论，不要换工具重试。'}
-  }, {prepend:true})
+  })
 }

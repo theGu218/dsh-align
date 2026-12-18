@@ -29,6 +29,8 @@ const app = process.env.DSH_DESKTOP_DIR
 const exe = app ? join(app, 'DeepSeek Harness.exe') : (process.env.DSH_BIN || 'dsh')
 const boot = app ? ['--expose-internals', join(app, 'resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js')] : []
 const plugin = variant === 'legacy' ? resolve(here, '../../dist/index.js') : join(here, 'dist/index.js')
+const archive = variant==='align' && process.env.ALIGN_TEST_TARBALL ? resolve(process.env.ALIGN_TEST_TARBALL) : null
+const archiveHash = archive ? createHash('sha256').update(readFileSync(archive)).digest('hex') : undefined
 if (variant !== 'native' && !existsSync(plugin)) throw Error('请先构建 ' + plugin)
 const clean = s => s.replaceAll(key, '[redacted]').replace(/sk-[\w-]{12,}/g, '[redacted]')
 const hash = createHash('sha256')
@@ -53,7 +55,7 @@ function trial(id) {
   git('-c','user.name=Align','-c','user.email=align@example.invalid','commit','-qm','fixture')
   const args = [...boot, '--profile', 'headless']
   const entries = []
-  if (variant !== 'native') entries.push({id:'align-test',name:pathToFileURL(plugin).href,config:{}})
+  if (variant !== 'native' && !archive) entries.push({id:'align-test',name:pathToFileURL(plugin).href,config:{}})
   // A1 只比对交流。统一限制三组沙盒，避免未受引导的模型开始安装依赖。
   if (id === 'A1') entries.push({id:'fixture-only',name:pathToFileURL(join(here,'fixture.mjs')).href,config:{}})
   if (id === 'interrupt') entries.push({id:'interrupt-fixture',name:pathToFileURL(join(here,'interrupt.mjs')).href,config:{}})
@@ -66,6 +68,19 @@ function trial(id) {
   args.push('--permission-mode', permission, '--approval-policy', 'never', '--json')
   const env = { ...process.env, DSH_HOME: join(root, 'home') }
   if (app) env.ELECTRON_RUN_AS_NODE = '1'
+  if (archive) {
+    const profileEnv = {...env}
+    delete profileEnv.DEEPSEEK_API_KEY
+    const cli = args=>execFileSync(exe,[...boot,...args],{cwd,env:profileEnv,windowsHide:true,timeout:60000,encoding:'utf8'})
+    cli(['plugin','--profile','headless','add',archive,'--offline','--ignore-scripts'])
+    const config = cli(['--profile','headless','--dump-config'])
+    if (!config.includes('@thegu218/dsh-align') || config.includes('@thegu218/dsh-plan-md'))
+      throw Error('临时配置没有独立加载 Align')
+    const dist=join(env.DSH_HOME,'profiles','headless','node_modules','@thegu218','dsh-align','dist')
+    const installed=createHash('sha256')
+    for (const f of readdirSync(dist).filter(f=>f.endsWith('.js')).sort()) installed.update(f).update(readFileSync(join(dist,f)))
+    if (installed.digest('hex')!==build) throw Error('已安装插件与待测构建不同')
+  }
   const turns = []
   let sid
   for (const [i, input] of cases[id].entries()) {
@@ -93,6 +108,7 @@ function trial(id) {
       && content === (id==='C1' && i ? after : expected(id, i)) && files.every(f=>allowed.includes(f)) && changes.every(l => allowed.includes(l.slice(3)))
       && readFileSync(join(cwd, '.gitignore'), 'utf8') === '.planmd/\n.dsh-align/\n'
     const step = { input, ok, calls, text: end?.text ?? '', changes, content, match,
+      hasRecords:existsSync(join(cwd,'.dsh-align')),
       ...(id === 'interrupt' ? {interrupted} : {}),
       usage: events.filter(e => e.usage).map(e => e.usage),
       ...(ok ? {} : { reason: end?.reason?.kind, error: r.error?.code || clean(r.stderr || '').slice(-600) }) }
@@ -118,7 +134,8 @@ function trial(id) {
     }
     turns.push(step)
     // 只保留本轮公开回复、工具名称/状态和样例差异，不记录思考块或原始事件。
-    writeFileSync(join(root, 'result.json'), clean(JSON.stringify({ variant, id, build, permission, turns }, null, 2)))
+    if (archive && ['A1','A4-chat','A4-edit'].includes(id) && step.hasRecords) step.match=false
+    writeFileSync(join(root, 'result.json'), clean(JSON.stringify({ variant, id, build, archiveHash, permission, turns }, null, 2)))
     if (!ok) break
   }
   const pass = turns.length === cases[id].length && turns.every(t => t.ok && t.match)

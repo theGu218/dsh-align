@@ -8,6 +8,38 @@ const A = text => ({type:'assistant/message',data:{message:{content:[{type:'text
 const plan = '只把 draft.md 的 Alpha 改成 Beta。先读文件，改完再核对，其他文件不动。'
 const edit = { file_path:'draft.md',old_string:'Alpha',new_string:'Beta' }
 
+test('D 构思时优先问使用结果，用户没主意时给可撤回的建议，完整方案复述无需查文件',()=>{
+  const hint=text=>host(U(text)).sections.get('align-turn').text()
+  assert.match(hint('我想做个仪表盘，偶尔要通宵用。'),/使用场景/)
+  assert.match(hint('这个我也不知道，你建议呢？'),/默认建议/)
+  assert.match(hint('这个回合仅讨论。请展示以下完整计划。'),/不调用工具/)
+  assert.doesNotMatch(hint('想做的都确定了，请开始执行。'),/使用场景/)
+})
+
+test('D 安装包与临时插件无论谁先加载，优先队列的停止消息都能撤销待派发的编辑',async()=>{
+  for(const pluginFirst of [true,false]) {
+    const stack=[]
+    const events=[{...U('请把 draft.md 的 Alpha 改成 Beta'),seq:1}]
+    const agent={session:{header:{id:'order',cwd:resolve('.')},snapshotEvents:()=>events}}
+    const ctx={
+      on(name,fn,options) {
+        if (name==='tools/pre-execute') options?.prepend ? stack.unshift(fn) : stack.push(fn)
+      },
+      inject:()=>{}
+    }
+    const steer=()=>ctx.on('tools/pre-execute',(_,next)=>{
+      events.push({type:'agent/inbox/spliced',seq:2,data:{inserted:[U('停一下').data]}})
+      return next()
+    },{prepend:true})
+    if (!pluginFirst) steer()
+    apply(ctx,{})
+    if (pluginFirst) steer()
+    const exec={name:'edit',arguments:edit,agent}
+    const invoke=i=>i<stack.length ? stack[i](exec,()=>invoke(i+1)) : {kind:'downstream'}
+    assert.equal((await invoke(0)).kind,'deny','先加载 Align = '+pluginFirst)
+  }
+})
+
 // 从宿主公开事件调用插件，观察是否将控制权交还给 DSH 的下一道检查。
 function host(...messages) {
   const hooks = new Map()
