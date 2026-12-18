@@ -70,6 +70,9 @@ function turnHint(session: Session): string {
     if (/不可以开始|先别动|先等等|停止|停一下|别改/.test(reply)) {
       return '本轮暂停。只根据历史说明实际进展，不再调用工具。'
     }
+    if (/只做计划|整理正式计划|只出计划|仅做计划/.test(reply)) {
+      return '本轮仅用 align_read、align_record、align_plan，不运行命令或查询环境。未来设想不引用到本期步骤。清楚说明计划和未确定事项即可。'
+    }
     return ''
   } catch {
     return ''

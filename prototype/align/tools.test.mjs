@@ -96,6 +96,33 @@ test('未送达的改口和喊停阻止写入，讨论中的肯定答复能保�
   assert.equal((await h.call('align_plan',{steps:[step]})).ok,false)
 })
 
+test('纯计划提示限制工具，回答待确认项不需要用户说“替代”',async()=>{
+  const h = harness()
+  h.user('请整理正式计划，只做计划，不改业务文件。')
+  assert.match(h.hint(),/仅用 align_read、align_record、align_plan/)
+  await h.call('align_read')
+  assert.ok((await h.call('align_record',{...goal,kind:'待确认',text:'保存位置未定'})).ok)
+  h.assistant('数据只在本地保存，可以吗？')
+  h.user('可以')
+  assert.ok((await h.call('align_record',{...goal,replace:true})).ok)
+  assert.match(h.hint(),/只在本地保存/)
+  assert.doesNotMatch(h.hint(),/保存位置未定/)
+})
+
+test('后续把本会话约束提升为长期约束，原会话与新会话各只见一份',async()=>{
+  const h = harness()
+  h.user('只在本地保存')
+  await h.call('align_read')
+  assert.ok((await h.call('align_record',goal)).ok)
+  h.user('这个项目以后都只在本地保存。')
+  assert.ok((await h.call('align_record',{...goal,project:true})).ok)
+  for (const x of [h,harness(h.cwd,'other')]) {
+    const result = await x.call('align_read')
+    assert.equal(result.message.split('只在本地保存').length,2)
+    assert.match(result.message,/项目 keep/)
+  }
+})
+
 async function proposal() {
   const h = harness()
   h.user('请规划。'+shown)

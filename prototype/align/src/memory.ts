@@ -35,7 +35,7 @@ function document(title: string, rows: (Item | Step)[]): string {
 }
 
 function parse<T extends Item | Step>(body: string, title: string): T[] {
-  if (!body) return []
+  if (!body || body === '# ' + title + '\n') return []
   const rows = body.trimEnd().split('\n\n').slice(1).map(part=>{
     const [heading,...lines] = part.split('\n')
     const row: Record<string,unknown> = {id:heading.slice(3)}
@@ -162,13 +162,19 @@ export function memory(header: Header) {
       if (shared && !['目标','约束'].includes(item.kind)) throw Error('项目级只接受长期目标或约束')
       const other = shared ? s.local : s.global
       const clash = other.find(i=>i.id === item.id || i.text === item.text)
-      if (clash) throw Error('与' + (shared?'会话':'项目') + '记录 ' + clash.id + '「' + clash.text + '」冲突，不能覆盖为「' + item.text + '」')
+      const promote = shared && clash && clash.id === item.id && clash.text === item.text
+        && clash.kind === item.kind && clash.priority === item.priority
+      if (clash && !promote) throw Error('与' + (shared?'会话':'项目') + '记录 ' + clash.id + '「' + clash.text + '」冲突，不能覆盖为「' + item.text + '」')
       const rows = shared ? s.global : s.local
       const updated = addItem(rows,{...item,origin:shared ? owner : undefined},replace)
       if (updated === rows) return
       if (shared) {
         const body = document('项目共识',updated)
         atomic(projectFile,s.shared,'<!-- ' + digest(body) + ' -->\n' + body)
+        if (promote) {
+          // 先写共享记录。若进程中断，重名或摘要不一致会触发暂停，不会丢掉原决定。
+          save(s,{...s.state},'brief',document('会话需求',s.local.filter(i=>i !== clash)))
+        }
       } else {
         const state = {...s.state}
         if (state.baseline !== contract([...s.global,...updated],s.view.steps)) delete state.proposed

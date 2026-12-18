@@ -55,7 +55,8 @@ function evidence(args: Input, turn: Turn, view: View) {
   if (args.kind === '背景' && !mention) throw Error('背景需来自本轮用户原话')
   if (args.project && (!mention || tentative || !/跨会话|所有会话|以后都|长期遵守|整个项目始终|每次都|所有窗口/.test(context)))
     throw Error('需要用户明确说明此目标或约束长期适用于本项目')
-  if (args.replace && (!mention || tentative || /[不别](?:要|再)?(?:改|换|替代|取代)/.test(context)
+  const resolution = old && !commitment(old) && commitment({...args,seq:turn.seq})
+  if (args.replace && !resolution && (!mention || tentative || /[不别](?:要|再)?(?:改|换|替代|取代)/.test(context)
     || !/改为|改成|换成|替代|取代|以.+为准/.test(context)))
     throw Error('只有用户明确改口才能替代原决定')
 }
@@ -66,7 +67,7 @@ const ids = {type:'array',items:str}
 const object = (properties: object, required: string[] = []) => ({type:'object',properties,required,additionalProperties:false})
 const definitions = [
   {name:'align_read',description:'读取项目共识、会话需求和计划。记录或修订前先读取，无写入。',parameters:object({})},
-  {name:'align_record',description:'记录一个会影响后续决定的要点。id 为稳定英文标识，text 取用户原话短语，reason 说明缺少它的后果。以后再说的事项归为设想，不能排入计划。project 仅明确长期有效时为真，replace 仅用户明确替代原决定时为真。',
+  {name:'align_record',description:'记录一个会影响后续决定的要点。id 为稳定英文标识，text 取用户原话短语，reason 说明缺少它的后果。以后再说的事项归为设想，不能排入计划。project 仅明确长期有效时为真，replace 仅用户明确替代原决定或解决待确认项时为真。',
     parameters:object({id:str,kind:{...str,enum:kinds},text:str,priority:{...str,enum:priorities},reason:str,project:flag,replace:flag},
       ['id','kind','text','priority','reason'])},
   {name:'align_plan',description:'提交整份当前计划。每步 needs 引用已定需求 id，scope 指明允许范围，check 写验收方法。after 列前置步骤 id，first 用户指定优先，risk 高风险前提，costly 返工代价高。不会授权执行。',
