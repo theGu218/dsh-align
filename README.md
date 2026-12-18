@@ -1,4 +1,8 @@
-# dsh-plan-md
+# DSH Align
+
+仓库已更名为 `dsh-align`。[Align 原型](prototype/align/README.md) 用于验证需求理解、计划与授权，尚未发布。根目录保留已发布版本的入口，下面的安装说明仍适用于旧包。
+
+## dsh-plan-md v1.3.1
 
 **给 DeepSeek Harness（DSH）用的执行合同插件。**
 
