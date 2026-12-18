@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布] DSH Align 隔离评估版
+
+- 增加需求澄清、决定记录、计划关联与逐步验收，原型位于 `prototype/align/`。
+- 修正安装版在插件加载顺序变化时漏掉停止消息的问题。目标尚未明确时保留讨论草案。
+- 增加 Windows 和 Ubuntu 安装检查及[真实 DSH 复测记录](docs/evidence/2026-12-18-align-d.md)。旧包入口和数据目录不变。
+
 ## [1.3.1] - 2026-12-13
 
 ### Fixed（止血热修：不动哈希算法与工具 Schema，老用户无感升级）

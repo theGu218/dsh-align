@@ -1,6 +1,8 @@
 # DSH Align
 
-仓库已更名为 `dsh-align`。[Align 原型](prototype/align/README.md) 用于验证需求理解、计划与授权，尚未发布。根目录保留已发布版本的入口，下面的安装说明仍适用于旧包。
+DSH Align 帮助模型先说清对需求的理解，等用户明确开工后再按计划修改，逐步核对结果。
+
+[隔离评估版](prototype/align/README.md)已完成 [D 阶段复测](docs/evidence/2026-12-18-align-d.md)，尚未正式发布。仓库根目录保留旧版入口，下方安装说明适用于旧包。
 
 ## dsh-plan-md v1.3.1
 

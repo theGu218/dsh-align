@@ -1,4 +1,6 @@
-# DSH Align · C 阶段隔离原型
+# DSH Align · D 阶段隔离评估版
+
+当前包标记为私有，仅用于临时安装验证。请在项目仓库的 `prototype/align` 下查阅本页的相对链接。[D 阶段复测记录](../../docs/evidence/2026-12-18-align-d.md)提供同场景对照、未覆盖范围及发布评估结论。
 
 用于验证[设计稿第 6 节](../../docs/superpowers/specs/2026-12-18-dsh-plan-md-2-design.md)的对话、计划、执行与验收。可查阅 [A 阶段对照](../../docs/evidence/2026-12-18-align-a.md)、[B 阶段复测](../../docs/evidence/2026-12-18-align-b.md)和 [C 阶段执行记录](../../docs/evidence/2026-12-18-align-c.md)。原型不进入根包构建，不修改日常 DSH 配置，不迁移 v1.3.1 数据。
 
@@ -15,6 +17,8 @@
 | `align_check` | 对比文件实际变化，逐条采集证据。全部通过才进入下一步，保留失败记录 |
 
 普通对话无需建档。模型负责辨认语义和重要性，插件核对当前用户消息、标识和版本。不同标识下的隐含冲突仍靠模型发现。原话校验只覆盖部分中文表达，含糊、否定或混合多件事的句子可能需要重新说清楚。
+
+用户明确要求计划但仍有核心问题待确认，或限制为只讨论时，可以保存讨论草案。草案只列已知边界与下一步要核对的事项。确认或修订相应记录后再展示可执行方案。
 
 ### 数据放在哪里
 
@@ -49,10 +53,11 @@
 
 ```powershell
 npm --prefix prototype/align test
+npm --prefix prototype/align run test:pack
 node prototype/align/audit.mjs
 ```
 
-第一项编译本目录并验证当前实现。第二项独立核对已保存的 A、B、C 阶段历史样本。
+第一项编译并测试。第二项打包并在临时项目离线安装，检查入口、五个工具、提示和文件清单，输出压缩包路径。第三项核对已保存的历史样本。
 
 ## 真机复测
 
@@ -60,6 +65,8 @@ node prototype/align/audit.mjs
 
 ```powershell
 $env:DSH_DESKTOP_DIR = 'D:/DSHraness'
+# 复测安装包时，填入 test:pack 的输出。省略此变量时加载本地编译入口。
+$env:ALIGN_TEST_TARBALL = '替换为临时测试包的绝对路径.tgz'
 node_modules/.bin/tsc.cmd -p tsconfig.json
 node_modules/.bin/tsc.cmd -p prototype/align
 $cases = 'A1','A2-local','A2-opinion','A2-go','A2-agree','A2-explicit','A3-no','A3-quote','A3-stop','A4-chat','A4-edit','A4-start'
