@@ -2,7 +2,9 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布] DSH Align 隔离评估版
+## [DSH Align 0.0.0-stage-d.2](https://github.com/theGu218/dsh-align/releases/tag/align-v0.0.0-stage-d.2) · GitHub 预发布 · 2026-12-18
+
+本次提供通过 D 阶段复测的安装包和 SHA-256 校验文件，保留 npm 私有标记。仅供临时工作区试用。
 
 - 增加需求澄清、决定记录、计划关联与逐步验收，原型位于 `prototype/align/`。
 - 修正安装版在插件加载顺序变化时漏掉停止消息的问题。目标尚未明确时保留讨论草案。
