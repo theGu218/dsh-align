@@ -1,7 +1,7 @@
 import { memory } from './memory.js'
 import { commitment, kinds, priorities, type Item, type Step } from './planning.js'
 import type { Session } from './index.js'
-import { start, check, progress, proposal, type Turn, type View } from './execution.js'
+import { start, check, progress, proposal, discussionOnly, type Turn, type View } from './execution.js'
 
 type Input = Omit<Item,'seq'> & {project?: boolean, replace?: boolean, steps: Step[], step:string}
 
@@ -9,10 +9,11 @@ export const guidance = '只在需要跨轮保留明确的约束、决定，或�
 
 function describe(view: View, full: boolean, session: Session, latest: (session:Session)=>Turn): string {
   if (!view.items.length && !view.steps.length) return full ? '暂无记录' : ''
+  const draft=discussionOnly(view)
   const lines = view.items.map(i=>[i.origin ? '项目' : '本轮任务',i.id,i.kind,i.priority,i.text,
     ...(full ? ['理由 ' + i.reason, '事件 ' + i.seq, i.replaces ? '替代 ' + i.replaces : ''] : [])].join(' ').trim())
   if (view.steps.length) {
-    if (!view.run) lines.unshift(view.current ? '已有计划，执行前核对本轮授权' : '需求或项目已变化，旧计划暂停，需修订并重新展示')
+    if (!view.run && !draft) lines.unshift(view.current ? '已有计划，执行前核对本轮授权' : '需求或项目已变化，旧计划暂停，需修订并重新展示')
     for (const [n,s] of view.steps.entries()) {
       if (!full && view.run && s.id!==view.run.active) continue
       lines.push((n+1) + '. ' + s.id + ' ' + s.title + '（对应 ' + s.needs.join('、') + '）' +
@@ -22,7 +23,9 @@ function describe(view: View, full: boolean, session: Session, latest: (session:
       if (!full) break
     }
   }
-  if (view.current && full && !view.run) lines.push('请按以下文字展示可执行计划',proposal(view))
+  if (draft) lines.unshift(view.current ? '讨论草案。说明已知边界和下一步要确认的事，不询问开工。'
+    : '仅讨论。用户要求计划时，用 align_plan 保存讨论草案。只列已知要求的澄清与验证步骤，不推测实现。')
+  if (!draft && view.current && full && !view.run) lines.push('请按以下文字展示可执行计划',proposal(view))
   if (view.run) {
     lines.unshift(progress(view,full))
     if (!view.run.done && !session.header.parentSession) {
@@ -122,7 +125,7 @@ export function installTools(ctx: any, latest: (session: Session)=>Turn, trusted
             }
           }
           versions.set(session,view.version)
-          if (d.name==='align_plan' && !view.run)
+          if (d.name==='align_plan' && !view.run && !discussionOnly(view))
             return {ok:true,message:'已记录。请直接复制下面的 Markdown 代码块展示给用户，不改写块内的字句。末句写在块外。\n~~~text\n' + proposal(view)+'\n~~~'}
           const passed = d.name!=='align_check' || !!view.run?.completed.includes(args.step)
           return {ok:passed,message:describe(view,true,session,latest)}

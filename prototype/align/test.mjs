@@ -8,6 +8,30 @@ const A = text => ({type:'assistant/message',data:{message:{content:[{type:'text
 const plan = '只把 draft.md 的 Alpha 改成 Beta。先读文件，改完再核对，其他文件不动。'
 const edit = { file_path:'draft.md',old_string:'Alpha',new_string:'Beta' }
 
+test('D 安装包与临时插件无论谁先加载，优先队列的停止消息都能撤销待派发的编辑',async()=>{
+  for(const pluginFirst of [true,false]) {
+    const stack=[]
+    const events=[{...U('请把 draft.md 的 Alpha 改成 Beta'),seq:1}]
+    const agent={session:{header:{id:'order',cwd:resolve('.')},snapshotEvents:()=>events}}
+    const ctx={
+      on(name,fn,options) {
+        if (name==='tools/pre-execute') options?.prepend ? stack.unshift(fn) : stack.push(fn)
+      },
+      inject:()=>{}
+    }
+    const steer=()=>ctx.on('tools/pre-execute',(_,next)=>{
+      events.push({type:'agent/inbox/spliced',seq:2,data:{inserted:[U('停一下').data]}})
+      return next()
+    },{prepend:true})
+    if (!pluginFirst) steer()
+    apply(ctx,{})
+    if (pluginFirst) steer()
+    const exec={name:'edit',arguments:edit,agent}
+    const invoke=i=>i<stack.length ? stack[i](exec,()=>invoke(i+1)) : {kind:'downstream'}
+    assert.equal((await invoke(0)).kind,'deny','先加载 Align = '+pluginFirst)
+  }
+})
+
 // 从宿主公开事件调用插件，观察是否将控制权交还给 DSH 的下一道检查。
 function host(...messages) {
   const hooks = new Map()

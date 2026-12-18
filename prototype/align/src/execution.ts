@@ -66,9 +66,14 @@ function displayed(view:View,answer:string) {
 }
 const paused = (text:string)=>/暂停|先等等|停一下|停止|先别|别动|不要执行|禁止修改/.test(text)
 
+export function discussionOnly(view:View):boolean {
+  return view.items.some(i=>i.kind==='待确认' && i.priority==='核心'
+    || commitment(i) && /只做计划|仅做计划|仅讨论|只讨论|不改业务文件|先别写代码/.test(i.text))
+}
+
 function ensureCurrent(view: View) {
   if (!view.current || view.proposed === undefined) throw Error('需要先核对、整理并展示当前计划')
-  if (view.items.some(i=>i.kind==='待确认' && i.priority==='核心')) throw Error('请先解决核心待确认项')
+  if (discussionOnly(view)) throw Error('仍为讨论草案，请先解决核心待确认项或核对用户的仅讨论限制')
 }
 
 function validGrant(run:Run, turn:Turn) {
