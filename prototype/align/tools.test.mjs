@@ -181,6 +181,22 @@ test('C 展示时允许中文虚词差异，文件、替换内容、验收和顺
   }
 })
 
+test('C 实际回复中的验收连接词可变，额外步骤、或条件和错误替换均不能获得许可',async()=>{
+  const reply=[
+    '目标和要求：只把 draft.md 中的 Alpha 改成 Beta。',
+    '只改动下列两个文件，其他文件不动。',
+    '1. 只把 draft.md 中的 Alpha 改成 Beta（draft.md），验收标准：包含「Beta」，且不含「Alpha」。',
+    '2. 同步说明（notes.md），验收标准：包含「Beta」。',
+    '现在开始吗？'
+  ].join('\n')
+  const reordered=reply.replace('目标和要求','目标与要求').replace('1. 只把 draft.md 中的','1. 在 draft.md 中，只把').replaceAll('，验收','；验收')
+  for (const t of [reply,reordered,reply.replace('且','或'),reply.replace('现在开始','3. 追加其他操作\n现在开始'),reply.replace('不含','包含')]) {
+    const h=await ready()
+    h.events.at(-2).data.message.content[0].text=t
+    assert.equal((await h.call('align_start')).ok,t===reply || t===reordered,t)
+  }
+})
+
 test('只读不落盘，工具只记录真实来源，拒绝模型擅自提升为长期约束',async()=>{
   const h = harness()
   h.user('只在本地保存','runtime-context')

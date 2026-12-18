@@ -43,15 +43,25 @@ export function proposal(view: View) {
 // 只在叙述文字中容许少量虚词差异。文件名、验收字面值和步骤顺序仍逐项核对。
 function displayed(view:View,answer:string) {
   const text=answer.replace(/\*\*|\x60/g,'').replace(/\r/g,'').replace(/。现在开始吗[?？]$/,'')
-  const lines=text.slice(text.lastIndexOf('目标和要求：')).split('\n').map(s=>s.trim()).filter(Boolean)
-  const prose=(s:string)=>s.replace(/\s/g,'').replaceAll('中的','的').replace(/[,，、；。]|(?<=步)都/g,'').replaceAll('并且','且')
-  if (!lines[0]?.startsWith('目标和要求：') || lines[1]!=='只改下列文件，其他文件不动。') return false
-  const intro=prose(lines[0]).replaceAll('再把','把')
-  if (view.items.filter(commitment).some(i=>!intro.includes(prose(i.text).replaceAll('再把','把')))) return false
+  const lines=text.split('\n').map(s=>s.trim()).filter(Boolean)
+  const first=lines.findIndex(line=>/其他文件不动/.test(line))
+  if (first<1 || !/^只改动?下列(?:[一二三四五六七八九十两\d]+个)?文件，其他文件不动。?$/.test(lines[first])) return false
+  const prose=(s:string)=>s.replace(/\s/g,'').replaceAll('中的','的').replaceAll('再把','把')
+    .replace(/每一?步的?验收(?:都)?(?:要求|要)/g,'每步验收').replace(/[,，、；。]/g,'').replaceAll('并且','且')
+  const intro=prose(lines.slice(0,first).join(''))
+  if (view.items.filter(commitment).some(i=>!intro.includes(prose(i.text)))) return false
+  const steps=lines.slice(first+1)
+  if (steps.slice(view.steps.length).some(line=>/^\d+[.、]|（.+）[，；]验收/.test(line))) return false
   return view.steps.every((step,i)=>{
-    const line=lines[i+2]?.replace(/[。]$/,'')
-    const end='（'+step.scope+'），验收：'+step.check
-    return line?.endsWith(end) && prose(line.slice(0,-end.length))===prose((i+1)+'. '+step.title)
+    const line=steps[i]?.replace(/[。]$/,'').replace(/）[，；,]\s*验收/,'）验收')
+    const separator='（'+step.scope+'）验收'
+    const at=line?.indexOf(separator)
+    if (!line || at<0) return false
+    const action=(title:string)=>prose(title).replace('在'+step.scope+'中只把','只把'+step.scope+'的')
+      .replaceAll('改为','改成').replaceAll('替换为','改成')
+    if (action(line.slice(0,at))!==action((i+1)+'. '+step.title)) return false
+    const check=line.slice(at+separator.length).replace(/^(?:标准)?：\s*/,'')
+    return check.replace(/」[，,；]\s*(?:并且|且)(?=不含|包含|全文等于)/g,'」；')===step.check
   })
 }
 const paused = (text:string)=>/暂停|先等等|停一下|停止|先别|别动|不要执行|禁止修改/.test(text)
@@ -123,9 +133,10 @@ export function beforeWrite(cwd:string, view:View, turn:Turn, name:string, args:
   let content:string
   if (name==='edit') {
     const from=args.old_string, to=args.new_string
-    const exact=/(?:把|将)\s*([^\s]+?)\s*(?:中|里)?的\s*([\p{L}\d_-]+)\s*(?:改成|改为|替换为)\s*([\p{L}\d_-]+)/u.exec(step.title)
-    if (exact && (exact[1]!==step.scope || exact[2]!==from || exact[3]!==to))
-      throw Error('只允许计划中点名的文字替换')
+    const sources=[step.title,...view.items.filter(i=>commitment(i) && step.needs.includes(i.id)).map(i=>i.text)]
+    const literal=/(?:把|将)\s*([^\s]+?)\s*(?:中|里)?的\s*([\p{L}\d_-]+)\s*(?:改成|改为|替换为)\s*([\p{L}\d_-]+)/gu
+    for (const source of sources) for (const [,file,oldWord,newWord] of source.matchAll(literal))
+      if (file===step.scope && (oldWord!==from || newWord!==to)) throw Error('只允许计划中点名的文字替换')
     if (!existsSync(path) || args.replace_all || !from || typeof from!=='string' || typeof to!=='string' || from===to)
       throw Error('需要唯一的旧内容和明确的替换内容')
     const old=readText(path)

@@ -123,7 +123,7 @@ export function installTools(ctx: any, latest: (session: Session)=>Turn, trusted
           }
           versions.set(session,view.version)
           if (d.name==='align_plan' && !view.run)
-            return {ok:true,message:'已记录。以下展示段请原样发给用户，保留换行，末句按用户要求。\n' + proposal(view)}
+            return {ok:true,message:'已记录。请直接复制下面的 Markdown 代码块展示给用户，不改写块内的字句。末句写在块外。\n~~~text\n' + proposal(view)+'\n~~~'}
           const passed = d.name!=='align_check' || !!view.run?.completed.includes(args.step)
           return {ok:passed,message:describe(view,true,session,latest)}
         } catch (error) {
