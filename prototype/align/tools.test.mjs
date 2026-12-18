@@ -1,20 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, existsSync, readdirSync, appendFileSync } from 'node:fs'
+import { mkdtempSync, existsSync, readdirSync, appendFileSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from './dist/index.js'
 
-function harness(cwd=mkdtempSync(join(tmpdir(),'align-dsh-')),id='alpha',parentSession) {
+function harness(cwd=mkdtempSync(join(tmpdir(),'align-dsh-')),id='alpha',parentSession,config={}) {
   const tools = new Map(), hooks = new Map(), events = [], prompts = new Map()
   const ctx = {effect:fn=>fn(),inject:(_,fn)=>fn(ctx),on:(name,fn)=>hooks.set(name,fn),
     get:key=>({tools:{register:d=>tools.set(d.name,d)},systemPrompt:{section:p=>prompts.set(p.name,p)}})[key]}
   const agent = {ctx,session:{header:{cwd,id,parentSession},snapshotEvents:()=>events}}
-  apply(ctx,{})
+  apply(ctx,config)
   hooks.get('agent/created')({agent})
   const call = async(name,args={})=>{
     const exec = {agent,name,arguments:args}
-    return hooks.get('tools/pre-execute')(exec,()=>name==='edit' ? {kind:'downstream'} : tools.get(name).execute(args,exec))
+    return hooks.get('tools/pre-execute')(exec,()=>['edit','write'].includes(name) ? {kind:'downstream'} : tools.get(name).execute(args,exec))
   }
   const send = (type,data)=>events.push({type,seq:events.length+1,data})
   const message = text=>({content:[{type:'text',text}]})
@@ -28,6 +28,139 @@ const title = '只把 draft.md 的 Alpha 改成 Beta'
 const item = {...goal,kind:'要求',text:title}
 const step = {id:'edit',title,scope:'draft.md',needs:['keep'],check:'读回核对其他内容不动'}
 const shown = title + '。' + step.check + '。现在开始吗？'
+
+const one = {...step,check:'包含「Beta」；不含「Alpha」'}
+const two = {id:'sync',title:'同步说明',scope:'notes.md',check:'包含「Beta」',needs:['keep'],after:['edit']}
+async function ready(steps=[one,two],reply='可以',config={}) {
+  const h=harness(undefined,'alpha',undefined,config)
+  writeFileSync(join(h.cwd,'draft.md'),'Alpha\n')
+  h.user('请安排正式计划。'+title+'，并同步说明。')
+  await h.call('align_read')
+  assert.ok((await h.call('align_record',item)).ok)
+  const plan=await h.call('align_plan',{steps})
+  assert.ok(plan.ok,plan.message)
+  h.assistant(plan.message+'。现在开始吗？')
+  h.user(reply)
+  return h
+}
+
+test('C 一次确认后连续修改两份文件，每步核对，重启能查到证据且不能重放',async()=>{
+  const h=await ready()
+  const start=await h.call('align_start')
+  assert.ok(start.ok,start.message)
+  const write={file_path:'notes.md',content:'Beta'}
+  assert.equal((await h.call('write',write)).kind,'deny')
+  assert.equal((await h.call('edit',edit)).kind,'downstream')
+  writeFileSync(join(h.cwd,'draft.md'),'Beta\n')
+  const checked=await h.call('align_check',{step:'edit'})
+  assert.ok(checked.ok,checked.message)
+  assert.match(checked.message,/当前步骤 sync/)
+  const r=harness(h.cwd)
+  r.events.push(...h.events)
+  assert.match((await r.call('align_read')).message,/当前步骤 sync/)
+  assert.equal((await r.call('write',write)).kind,'downstream')
+  writeFileSync(join(h.cwd,'notes.md'),'Beta')
+  assert.match((await r.call('align_check',{step:'sync'})).message,/全部验收通过/)
+  assert.equal((await r.call('edit',edit)).kind,'deny')
+  assert.equal((await r.call('align_start')).ok,false)
+  assert.match((await r.call('align_read')).message,/sha256/)
+  assert.equal(readFileSync(join(h.cwd,'notes.md'),'utf8'),'Beta')
+})
+
+test('C 未批准、仅评价、展示不全或含否定时不能启动，子代理不能借用授权',async()=>{
+  for(const answer of ['就这样吧','不可以开始','可以，先别动','可以']) {
+    const h=await ready(undefined,answer)
+    if(answer==='可以') h.events.at(-2).data.message.content[0].text='现在开始吗？'
+    assert.equal((await h.call('align_start')).ok,false,answer)
+    assert.equal((await h.call('edit',edit)).kind,'deny')
+  }
+  const h=await ready()
+  await h.call('align_start')
+  const child=harness(h.cwd,'sub','alpha')
+  child.events.push(...h.events)
+  assert.equal((await child.call('edit',edit)).kind,'deny')
+  assert.equal((await child.call('align_check',{step:'edit'})).ok,false)
+})
+
+test('C 中途暂停即时撤销写入，允许读进度，显式恢复后从已修改的步骤验收',async()=>{
+  const h=await ready()
+  assert.ok((await h.call('align_start')).ok)
+  assert.equal((await h.call('edit',edit)).kind,'downstream')
+  writeFileSync(join(h.cwd,'draft.md'),'Beta\n')
+  h.send('agent/inbox/spliced',{inserted:[{source:{kind:'user'}}]})
+  assert.equal((await h.call('align_check',{step:'edit'})).ok,false)
+  h.user('停一下')
+  assert.equal((await h.call('edit',{...edit,old_string:'Beta',new_string:'Gamma'})).kind,'deny')
+  assert.match((await h.call('align_read')).message,/暂停/)
+  h.user('可以')
+  assert.equal((await h.call('align_start')).ok,false)
+  h.user('恢复执行')
+  const resume=await h.call('align_start')
+  assert.ok(resume.ok,resume.message)
+  assert.ok((await h.call('align_check',{step:'edit'})).ok)
+})
+
+test('C 发现额外文件或手工改动时不覆盖，不让后续步骤继续',async()=>{
+  for (const file of ['other.txt','draft.md']) {
+    const h=await ready()
+    assert.ok((await h.call('align_start')).ok)
+    writeFileSync(join(h.cwd,file),'human')
+    assert.match((await h.call('align_check',{step:'edit'})).message,/越界|外部改动/)
+    assert.equal((await h.call('edit',edit)).kind,'deny')
+    assert.equal(readFileSync(join(h.cwd,file),'utf8'),'human')
+  }
+})
+
+test('C 关键验收未验证即停在本步，重复失败暂停，不能直接跳到下一步',async()=>{
+  const h=await ready([{...one,check:'包含「Alpha」；连续运行一夜'},two])
+  assert.ok((await h.call('align_start')).ok)
+  const first=await h.call('align_check',{step:'edit'})
+  assert.equal(first.ok,false)
+  assert.match(first.message,/包含「Alpha」 通过/)
+  assert.match(first.message,/连续运行一夜 未验证/)
+  assert.doesNotMatch(first.message,/全部验收通过/)
+  assert.equal((await h.call('align_check',{step:'sync'})).ok,false)
+  assert.match((await h.call('align_check',{step:'edit'})).message,/暂停/)
+  assert.equal((await h.call('edit',edit)).kind,'deny')
+  assert.equal((await h.call('write',{file_path:'notes.md',content:'Beta'})).kind,'deny')
+})
+
+test('C 真实测试先失败后修复，无需再批准，保留首次失败证据',async()=>{
+  const name='check.test.mjs'
+  const h=await ready([{...one,check:'node --test '+name}], '开始执行',{trustedTests:[name]})
+  writeFileSync(join(h.cwd,name),"import {readFileSync} from 'node:fs';import test from 'node:test';import assert from 'node:assert';test('sample',()=>assert.match(readFileSync('draft.md','utf8'),/Beta/))")
+  assert.ok((await h.call('align_start')).ok)
+  const fail=await h.call('align_check',{step:'edit'})
+  assert.equal(fail.ok,false)
+  assert.match(fail.message,/失败 exit 1/)
+  assert.equal((await h.call('edit',edit)).kind,'downstream')
+  writeFileSync(join(h.cwd,'draft.md'),'Beta\n')
+  const done=await h.call('align_check',{step:'edit'})
+  assert.ok(done.ok,done.message)
+  assert.match(done.message,/失败 exit 1/)
+  assert.match(done.message,/通过 exit 0/)
+  assert.match(done.message,/全部验收通过/)
+})
+
+test('C 验收期间到达停工消息，晚到的成功结果不能解锁下一步',async()=>{
+  const name='slow.test.mjs'
+  const h=await ready([{...one,check:'node --test '+name},two], '开始执行',{trustedTests:[name]})
+  writeFileSync(join(h.cwd,name),"import test from 'node:test';test('ok',()=>{})")
+  assert.ok((await h.call('align_start')).ok)
+  const pending=h.call('align_check',{step:'edit'})
+  h.user('停一下')
+  assert.equal((await pending).ok,false)
+  assert.doesNotMatch((await h.call('align_read')).message,/当前步骤 sync/)
+})
+
+test('C 执行期间改范围后无法用原授权或恢复口令开工',async()=>{
+  const h=await ready()
+  assert.ok((await h.call('align_start')).ok)
+  assert.ok((await h.call('align_plan',{steps:[{...one,scope:'other.md'},two]})).ok)
+  assert.equal((await h.call('edit',edit)).kind,'deny')
+  h.user('恢复执行')
+  assert.equal((await h.call('align_start')).ok,false)
+})
 
 test('只读不落盘，工具只记录真实来源，拒绝模型擅自提升为长期约束',async()=>{
   const h = harness()

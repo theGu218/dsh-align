@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from 'node:path'
 import { memory } from './memory.js'
+import { beforeWrite } from './execution.js'
 import { commitment } from './planning.js'
 import { guidance, installTools, reminder, toolNames } from './tools.js'
 
@@ -9,7 +10,8 @@ const dialogue = `## DSH Align 协作约定
 普通问答直接回答，无需工具或计划。用户只表达想法、征求意见、问能否做或让你分析时，先交流，不写文件、不运行命令、不自行调查本机环境。
 对模糊需求，先用一两句人话复述目的和边界。只处理最影响方向的一件事，给出推荐及理由，最多问一个问题。明确区分已知事实、建议和未确认的假设。不要自行确定技术栈、连接方式或额外功能。暂缓的功能保留到以后。用户没主意时给一个可选的默认方案，解释取舍，不催开工。构思阶段每次尽量在 180 字内，不罗列参数。
 结合你上一条可见答复，判断用户同意了什么。评价方案、选择细节后的“可以”“就这样吧”只确认该决定。只有明确指示开工，或完整计划后对是否开工的直接肯定答复，才按计划做。注意否定、引用、改口和暂停。喊停时停止新操作，说明已有结果。不要催促批准。
-隔离原型只支持当前目录一个 .txt 或 .md 文件的一处明确文字替换。展示此类计划时用“只把 文件名 中的 原词 改成 新词”说明范围，并说清读回验收和其他内容不动。用户指定了末句就原样放在最后一行。用户直接点名的低风险小改或已授权的替换，直接用 read → edit（只传要替换的词）→ read，核对其余内容不变。勿用 shell、write 或补丁；超出能力或被拒时说明限制，不换工具重试。不向用户讲内部规则。`
+未建档的单处小改仅支持当前目录一个 .txt 或 .md 文件的一处明确文字替换。展示此类计划时用“只把 文件名 中的 原词 改成 新词”说明范围，并说清读回验收和其他内容不动。用户指定了末句就原样放在最后一行。用户直接点名的低风险小改或已授权的单处替换，直接用 read → edit（只传要替换的词）→ read，核对其余内容不变。
+多文件修改走正式计划。每步 scope 只填一个相对文件名，check 可用“包含「目标词」；不含「原词」”。把 align_plan 返回的展示段落完整原样给用户看，保留顺序和验收文字。获得开工指令后调用 align_start 一次。按当前步骤 read → edit（仅替换唯一原文，新建文件才用 write）→ align_check。通过就直接做下一步，无需再请示。失败先说明证据并在范围内修复，未验证不可声称通过。暂停后核对进度，用户明确恢复执行才再次调用 align_start。勿用 shell 或补丁，遭拒时说明原因，不换工具重试。不向用户讲内部规则。`
 
 function installDialogue(ctx: any): void {
   const installed = new WeakSet<object>()
@@ -19,7 +21,7 @@ function installDialogue(ctx: any): void {
     if (!prompt?.section) return
     agent.ctx.effect(() => prompt.section({ name: 'align-dialogue', order: 160, text: dialogue + '\n' + guidance }), 'Align 对话')
     agent.ctx.effect(() => prompt.section({
-      name: 'align-turn', order: 161, text: () => [turnHint(agent.session),reminder(agent.session)].filter(Boolean).join('\n')
+      name: 'align-turn', order: 161, text: () => [turnHint(agent.session),reminder(agent.session,currentTurn)].filter(Boolean).join('\n')
     }), 'Align 本轮提示')
     installed.add(agent)
   }
@@ -125,7 +127,17 @@ function currentTurn(session: Session) {
       && e.data.inserted?.some(userInput))) throw Error('新消息待处理')
   const prior = users.at(-2)
   const response = events.findLast(e => e.type === 'assistant/message' && e.seq > (prior?.seq ?? -1) && e.seq < latest.seq)
-  return {users,prior,seq:latest.seq,text:visible(latest.data),previous:visible(response?.data.message),
+  const hasGrant = (seq:number,shown:number)=>{
+    const at = users.findIndex(e=>e.seq===seq)
+    if (at<1 || !complete(users[at].data)) return false
+    const display = events.findLast(e=>e.type==='assistant/message' && e.seq>users[at-1].seq && e.seq<seq)
+    if (!display || display.seq!==shown) return false
+    const answer = visible(users[at].data)
+    if (users.slice(0,at).some(e=>/先别动|禁止修改|暂停|停一下|不要执行|先等等/.test(visible(e.data)))
+      && !/^恢复执行[，,。]/.test(answer)) return false
+    return approved(answer.replace(/^恢复执行[，,。]\s*/,''),visible(display.data.message))
+  }
+  return {users,prior,hasGrant,approved:!!response && hasGrant(latest.seq,response.seq),seq:latest.seq,text:visible(latest.data),previous:visible(response?.data.message),
     responseSeq:response?.seq,lastEvent:events.at(-1)!.seq}
 }
 
@@ -140,6 +152,7 @@ function permit(session: Session, args: Edit): number | undefined {
   const request = user.slice(resume?.[0].length ?? 0)
   const store = memory(session.header)
   const view = store.read()
+  if (view.run) return
   if (!view.steps.length && !view.items.some(commitment) && matchesScope(request, cwd, args)) return seq
   if (!prior || !complete(prior.data) || !plan || !approved(request, plan) || !matchesScope(visible(prior.data), cwd, args, plan)) return
   if (view.steps.length || view.items.some(commitment)) {
@@ -155,17 +168,26 @@ function permit(session: Session, args: Edit): number | undefined {
   return seq
 }
 
-export function apply(ctx: any, _config: unknown): void {
+export function apply(ctx: any, config: unknown): void {
   installDialogue(ctx)
-  installTools(ctx,currentTurn)
+  const files = (config as {trustedTests?:unknown})?.trustedTests
+  const trusted = Array.isArray(files) ? files.filter(f=>typeof f==='string') : []
+  installTools(ctx,currentTurn,trusted)
   const consumed = new WeakMap<Session, number>()
   ctx.on('tools/pre-execute', (exec: Invocation, next: () => unknown) => {
     if (['read','glob','grep','read_image',...toolNames].includes(exec.name)) return next()
     const session = exec.agent?.session
-    if (exec.name === 'edit' && session) {
+    if (['edit','write'].includes(exec.name) && session && !session.header.parentSession) {
       let seq: number | undefined
       try {
-        seq = permit(session, exec.arguments)
+        const store=memory(session.header)
+        const view=store.read()
+        if (view.run) {
+          const run=beforeWrite(session.header.cwd,view,currentTurn(session),exec.name,exec.arguments)
+          store.progress(view.version,run)
+          return next()
+        }
+        if (exec.name==='edit') seq = permit(session, exec.arguments)
       } catch (error) {
         return { kind: 'deny', reason: 'Align：已暂停编辑。' + String(error) }
       }

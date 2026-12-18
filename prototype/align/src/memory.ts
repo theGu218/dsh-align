@@ -2,6 +2,7 @@ import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, un
 import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { addItem, contract, digest, schedule, type Item, type Step } from './planning.js'
+import type { Run } from './execution.js'
 
 interface Header { id: string, cwd: string, parentSession?: string }
 interface State {
@@ -12,6 +13,7 @@ interface State {
   baseline?: string
   proposed?: number
   consumed?: number
+  run?: Run
 }
 const labels = {
   kind:'类别',text:'内容',priority:'重要性',reason:'理由',seq:'用户事件',origin:'来源会话',replaces:'替代',
@@ -124,7 +126,7 @@ export function memory(header: Header) {
     for (const entry of local) if (global.some(i=>i.id === entry.id))
       throw Error('项目与会话标识冲突 ' + entry.id + '，保留两份原文，请核对')
     const current = !!steps.length && state.proposed !== undefined && state.project === project && state.baseline === contract(items,steps)
-    const view = {items,steps,current,proposed:state.proposed,consumed:state.consumed,version:digest(project + hash(raw))}
+    const view = {items,steps,current,proposed:state.proposed,consumed:state.consumed,run:state.run,version:digest(project + hash(raw))}
     return {view,global,local,state,shared,brief,plan,raw,project}
   }
   type Snapshot = ReturnType<typeof load>
@@ -185,7 +187,17 @@ export function memory(header: Header) {
       const ordered = schedule(s.view.items,steps)
       const baseline = contract(s.view.items,ordered)
       const proposed = s.view.current && s.state.baseline === baseline ? s.state.proposed ?? seq : seq
-      save(s,{...s.state,baseline,proposed,project:s.project},'plan',document('当前计划',ordered))
+      const keep = s.view.current && s.state.baseline === baseline
+      const run = keep ? s.state.run : undefined
+      if (run && !run.done && ordered.find(row=>!run.completed.includes(row.id))?.id !== run.active)
+        throw Error('执行中请保留当前步骤，只调整后续步骤')
+      if (run && ordered.some(row=>run.completed.includes(row.id) && row.after?.some(dep=>!run.completed.includes(dep))))
+        throw Error('新依赖与已验收步骤冲突，请修订方案')
+      save(s,{...s.state,run,baseline,proposed,project:s.project},'plan',document('当前计划',ordered))
+    }),
+    progress: (version: string, run: Run) => write(version,s=>{
+      if (!s.view.current) throw Error('方案变化，请核对并重新展示')
+      save(s,{...s.state,consumed:run.seq,run})
     }),
     consume: (version: string, seq: number) => write(version,s=>{
       if (!s.view.current || s.state.proposed === undefined || seq <= s.state.proposed || seq <= (s.state.consumed ?? -1))

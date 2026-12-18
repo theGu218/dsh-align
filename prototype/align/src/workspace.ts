@@ -83,10 +83,11 @@ function runTest(cwd: string, name: string): Promise<Result> {
   })
 }
 
-export async function verify(cwd: string, step: Pick<Step,'scope'|'check'>, trusted: string[] = []): Promise<Result[]> {
+export async function verify(cwd: string, step: Pick<Step,'scope'|'check'>, trusted: string[] = [], stillCurrent=()=>{}): Promise<Result[]> {
   const path = target(cwd,step.scope)
   const results: Result[] = []
   for (const raw of step.check.split('；')) {
+    stillCurrent()
     const check = raw.trim()
     const literal = /^(包含|不含|全文等于)「([^」]+)」$/u.exec(check)
     const test = /^node --test ([\w/-][\w./-]*\.test\.[cm]?js)$/.exec(check)
