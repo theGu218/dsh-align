@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DSH Align">
+  <rect width="64" height="64" rx="15" fill="#163134"/>
+  <path d="M16 17h32M16 30h18M16 43h9" fill="none" stroke="#f0f5ef" stroke-width="5" stroke-linecap="round"/>
+  <path d="m33 43 6 6 12-16" fill="none" stroke="#69e6ad" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

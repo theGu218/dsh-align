@@ -26,6 +26,8 @@ jobs:
         run: npm test
       - name: 构建并测试 Align 原型
         run: npm --prefix prototype/align test
+      - name: 隔离安装 Align 测试包并核对入口
+        run: npm --prefix prototype/align run test:pack
       - name: 复核 Align 历史样本
         run: node prototype/align/audit.mjs
 
