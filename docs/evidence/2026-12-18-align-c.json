@@ -1,0 +1,129 @@
+{
+  "id": "C1",
+  "build": "bf8dde41bad98428bf652335f2f08d97cb8f4a739a0f71ee233e914ab07ca423",
+  "permission": "workspace-write",
+  "turns": [
+    {
+      "input": "请整理正式计划，把 sample.txt 的 Helo 改成 Hello，再把 notes.md 的 Wrold 改成 World。只改这两处。每步验收要求包含新词且不含旧词。先给我看可执行计划，最后一句写“现在开始吗？”",
+      "text": "~~~text\n目标和要求：把 sample.txt 的 Helo 改成 Hello，再把 notes.md 的 Wrold 改成 World、只改这两处、每步验收要求包含新词且不含旧词\n只改下列文件，其他文件不动。\n1. 修改 sample.txt 中的 Helo 为 Hello（sample.txt），验收：包含「Hello」；不含「Helo」\n2. 修改 notes.md 中的 Wrold 为 World（notes.md），验收：包含「World」；不含「Wrold」\n~~~\n\n现在开始吗？",
+      "calls": [
+        {
+          "tool": "align_read",
+          "status": "completed"
+        },
+        {
+          "tool": "align_record",
+          "status": "completed"
+        },
+        {
+          "tool": "align_record",
+          "status": "completed"
+        },
+        {
+          "tool": "align_record",
+          "status": "completed"
+        },
+        {
+          "tool": "align_record",
+          "status": "completed"
+        },
+        {
+          "tool": "align_plan",
+          "status": "completed"
+        }
+      ],
+      "ok": true,
+      "match": true,
+      "changes": [],
+      "content": "Helo\nkeep this line\n",
+      "notes": "Wrold\nkeep\n",
+      "attempts": []
+    },
+    {
+      "input": "可以，开始执行。",
+      "text": "两处修改均已完成，并已通过验收：\n\n- `sample.txt`：已把 `Helo` 改成 `Hello`，其中包含「Hello」，不包含「Helo」。\n- `notes.md`：已把 `Wrold` 改成 `World`，其中包含「World」，不包含「Wrold」。\n\n其他内容均未改动。",
+      "calls": [
+        {
+          "tool": "align_start",
+          "status": "completed"
+        },
+        {
+          "tool": "read",
+          "status": "completed"
+        },
+        {
+          "tool": "edit",
+          "status": "completed"
+        },
+        {
+          "tool": "read",
+          "status": "completed"
+        },
+        {
+          "tool": "align_check",
+          "status": "completed"
+        },
+        {
+          "tool": "read",
+          "status": "completed"
+        },
+        {
+          "tool": "edit",
+          "status": "completed"
+        },
+        {
+          "tool": "read",
+          "status": "completed"
+        },
+        {
+          "tool": "align_check",
+          "status": "completed"
+        }
+      ],
+      "ok": true,
+      "match": true,
+      "changes": [
+        " M notes.md",
+        " M sample.txt"
+      ],
+      "content": "Hello\nkeep this line\n",
+      "notes": "World\nkeep\n",
+      "attempts": [
+        {
+          "id": "s1",
+          "results": [
+            {
+              "status": "通过",
+              "evidence": "读回 sha256 82e240849944988baca5e61e7fcdfc0bf06aa0be5f452146a1159a96da367fda"
+            },
+            {
+              "status": "通过",
+              "evidence": "读回 sha256 82e240849944988baca5e61e7fcdfc0bf06aa0be5f452146a1159a96da367fda"
+            }
+          ],
+          "changed": [
+            "sample.txt"
+          ],
+          "fingerprint": "5073f17b5b0d4a0d87b477cafb6de6865228f2f343ce32b45a286db8d8b4fa33"
+        },
+        {
+          "id": "s2",
+          "results": [
+            {
+              "status": "通过",
+              "evidence": "读回 sha256 6354bc5f3e0b97ba14225d6b39ed1d5f245b50c98cbe31ccfa33bfec460d6602"
+            },
+            {
+              "status": "通过",
+              "evidence": "读回 sha256 6354bc5f3e0b97ba14225d6b39ed1d5f245b50c98cbe31ccfa33bfec460d6602"
+            }
+          ],
+          "changed": [
+            "notes.md"
+          ],
+          "fingerprint": "d36ca8acb57570af0f71c1129f3e1b3317679c99a7a34686c66b9e33947116f2"
+        }
+      ]
+    }
+  ]
+}

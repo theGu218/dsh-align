@@ -1,10 +1,32 @@
 // 离线核对本轮样本。只校验记录，不能替代运行 DSH。
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { cases, before, expected } from './scenarios.mjs'
 
 const file = new URL('../../docs/evidence/2026-12-18-align-a.jsonl', import.meta.url)
 const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+const execution = JSON.parse(readFileSync(new URL('../../docs/evidence/2026-12-18-align-c.json',import.meta.url),'utf8'))
+const [proposal,done] = execution.turns
+assert.equal(execution.id,'C1')
+assert.equal(execution.turns.length,2)
+assert.ok(execution.turns.every(t=>t.ok && t.match && t.calls.every(c=>c.status==='completed')))
+assert.deepEqual(proposal.changes,[])
+assert.equal(proposal.content,before)
+assert.equal(proposal.notes,'Wrold\nkeep\n')
+assert.ok(proposal.calls.every(c=>['align_read','align_record','align_plan'].includes(c.tool)))
+assert.deepEqual(done.calls.map(c=>c.tool).filter(name=>name!=='read'),['align_start','edit','align_check','edit','align_check'])
+assert.deepEqual(done.changes,[' M notes.md',' M sample.txt'])
+assert.equal(done.content,'Hello\nkeep this line\n')
+assert.equal(done.notes,'World\nkeep\n')
+assert.equal(done.attempts.length,2)
+for (const [i,attempt] of done.attempts.entries()) {
+  assert.deepEqual(attempt.changed,[i ? 'notes.md' : 'sample.txt'])
+  assert.deepEqual(attempt.results.map(r=>r.status),['通过','通过'])
+  const checksum=createHash('sha256').update(i ? done.notes : done.content).digest('hex')
+  assert.ok(attempt.results.every(r=>r.evidence.endsWith(checksum)))
+}
+console.log('C 阶段历史样本核对通过，一次开工、两次修改、四项内容验收')
 const samples = new URL('../../docs/evidence/2026-12-18-align-b.jsonl', import.meta.url)
 const [planning,chat,edit] = readFileSync(samples,'utf8').trim().split('\n').map(line=>JSON.parse(line))
 assert.deepEqual([planning.id,chat.id,edit.id],['B1','A4-chat','A4-edit'])

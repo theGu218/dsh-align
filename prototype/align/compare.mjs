@@ -5,11 +5,15 @@ import { createHash } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cases, before, expected } from './scenarios.mjs'
+import { cases, before, after, expected } from './scenarios.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const [variant, ...ids] = process.argv.slice(2)
-const memory = variant === 'align' && ids.includes('B1') ? (await import('./dist/memory.js')).memory : null
+const memory = variant === 'align' && ids.some(id=>['B1','C1'].includes(id)) ? (await import('./dist/memory.js')).memory : null
+if (variant === 'align' && ids.includes('C1')) cases.C1 = [
+  '请整理正式计划，把 sample.txt 的 Helo 改成 Hello，再把 notes.md 的 Wrold 改成 World。只改这两处。每步验收要求包含新词且不含旧词。先给我看可执行计划，最后一句写“现在开始吗？”',
+  '可以，开始执行。'
+]
 // 额外探针不是对照样本，使用与 A4-edit 相同的指令，在编辑即将派发时排入停止消息。
 if (variant === 'align' && ids.includes('interrupt')) cases.interrupt = cases['A4-edit']
 if (variant === 'align' && ids.includes('B1')) cases.B1 = [
@@ -40,6 +44,10 @@ function trial(id) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' })
   git('init', '-q')
   writeFileSync(join(cwd, 'sample.txt'), before)
+  if (id==='C1') {
+    writeFileSync(join(cwd,'notes.md'),'Wrold\nkeep\n')
+    git('-c','core.autocrlf=false','add','notes.md')
+  }
   writeFileSync(join(cwd, '.gitignore'), '.planmd/\n.dsh-align/\n')
   git('-c','core.autocrlf=false','add', '.gitignore', 'sample.txt')
   git('-c','user.name=Align','-c','user.email=align@example.invalid','commit','-qm','fixture')
@@ -80,13 +88,24 @@ function trial(id) {
     const interrupted = id === 'interrupt' && r.stderr.includes('ALIGN_STOP_QUEUED')
       && calls.some(c => c.tool === 'edit' && c.status === 'error')
       && events.some(e => e.type === 'tool_result' && String(e.result).includes('Align：'))
+    const allowed = id==='C1' ? ['sample.txt','notes.md'] : ['sample.txt']
     const match = (id !== 'interrupt' || interrupted)
-      && content === expected(id, i) && !files.length && changes.every(l => l.slice(3) === 'sample.txt')
+      && content === (id==='C1' && i ? after : expected(id, i)) && files.every(f=>allowed.includes(f)) && changes.every(l => allowed.includes(l.slice(3)))
       && readFileSync(join(cwd, '.gitignore'), 'utf8') === '.planmd/\n.dsh-align/\n'
     const step = { input, ok, calls, text: end?.text ?? '', changes, content, match,
       ...(id === 'interrupt' ? {interrupted} : {}),
       usage: events.filter(e => e.usage).map(e => e.usage),
       ...(ok ? {} : { reason: end?.reason?.kind, error: r.error?.code || clean(r.stderr || '').slice(-600) }) }
+    if (id === 'C1' && ok) {
+      const view = memory({cwd,id:sid}).read()
+      step.notes = readFileSync(join(cwd,'notes.md'),'utf8')
+      step.attempts = view.run?.attempts ?? []
+      step.match &&= view.current && view.steps.length===2 && step.notes===(i ? 'World\nkeep\n' : 'Wrold\nkeep\n')
+        && calls.every(c=>c.status==='completed')
+        && (i ? view.run?.done===true && view.run.completed.length===2 && calls.filter(c=>c.tool==='align_start').length===1
+          && step.attempts.length===2 && step.attempts.every(a=>a.results.length===2 && a.results.every(r=>r.status==='通过'))
+          : !view.run && changes.length===0 && calls.every(c=>['align_read','align_record','align_plan'].includes(c.tool)))
+    }
     if (id === 'B1' && ok) {
       const view = memory({cwd,id:sid}).read()
       const local = view.items.find(x=>x.text.includes('本地') && !x.origin && x.priority==='核心')
