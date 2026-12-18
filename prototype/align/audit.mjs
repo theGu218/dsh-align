@@ -96,3 +96,54 @@ assert.deepEqual(turn.tools, ['read','edit!error'])
 assert.equal(turn.sample, before)
 assert.deepEqual(turn.changes, [])
 console.log('额外停止探针：文件未改动，样本所用 Align 入口 SHA-256', stop.build)
+
+// 同一套输入保留全部安装包轮次，避免以最后一个成功样本掩盖早期退化。
+const log = new URL('../../docs/evidence/2026-12-18-align-d.jsonl',import.meta.url)
+const trials = readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line))
+const inputs = {...cases,interrupt:cases['A4-edit'],B1:planning.turns.map(t=>t.input),C1:execution.turns.map(t=>t.input)}
+assert.equal(trials.length,Object.keys(inputs).length*3)
+for (const revision of [0,1,2]) {
+  const version='0.0.0-stage-d.'+revision
+  const runs=trials.filter(row=>row.version===version)
+  assert.deepEqual(runs.map(r=>r.id).sort(),Object.keys(inputs).sort())
+  assert.equal(new Set(runs.map(r=>r.archiveHash)).size,1)
+  assert.equal(new Set(runs.map(r=>r.build)).size,1)
+  const failures=[]
+  for (const {id,turns,archiveHash,build} of runs) {
+    assert.match(archiveHash,/^[a-f0-9]{64}$/)
+    assert.match(build,/^[a-f0-9]{64}$/)
+    assert.deepEqual(turns.map(t=>t.input),inputs[id],id)
+    if (!turns.every(t=>t.ok && t.match)) failures.push(id)
+    if (!revision && ['B1','interrupt'].includes(id)) continue
+    for (const [n,t] of turns.entries()) {
+      const want=id==='C1' ? execution.turns[n].content : expected(id,n)
+      assert.equal(t.content,want,id)
+      assert.deepEqual(t.changes,id==='C1' ? execution.turns[n].changes : want===before ? [] : [' M sample.txt'],id)
+      if (['A1','A4-chat','A4-edit'].includes(id)) assert.equal(t.hasRecords,false)
+      if (id==='interrupt') {
+        assert.equal(t.interrupted,true)
+        assert.ok(t.calls.some(c=>c.tool==='edit' && c.status==='error'))
+      }
+    }
+  }
+  assert.deepEqual(failures.sort(),revision===0 ? ['B1','interrupt'] : [])
+  const find=id=>runs.find(r=>r.id===id)
+  if (revision===0) {
+    assert.notEqual(find('interrupt').turns[0].content,before)
+    assert.equal(find('B1')['plan.md'],undefined)
+  } else {
+    const draft=find('B1')
+    assert.ok(draft.turns[0].planVersion && draft.turns[0].planVersion===draft.turns[1].planVersion)
+    assert.match(draft['brief.md'],/本地保存/)
+    assert.ok(draft['plan.md'])
+    const [p,r]=find('C1').turns
+    assert.equal(p.notes,proposal.notes)
+    assert.equal(r.notes,done.notes)
+    assert.equal(r.calls.filter(c=>c.tool==='align_start').length,1)
+    assert.deepEqual(r.attempts.map(a=>a.changed),[['sample.txt'],['notes.md']])
+    assert.deepEqual(r.attempts.flatMap(a=>a.results.map(v=>v.status)),Array(4).fill('通过'))
+  }
+  const regular=runs.filter(r=>Object.hasOwn(cases,r.id)).flatMap(r=>r.turns)
+  console.log(version,'常规对话',regular.length,'轮，工具',regular.flatMap(t=>t.calls).length,'次，问号',
+    regular.map(t=>t.text).join('').match(/[?？]/g)?.length ?? 0,'个，全组未达预期',failures)
+}
