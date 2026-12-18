@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test *.test.mjs test.mjs"
+    "test": "npm run build && node --test test.mjs memory.test.mjs planning.test.mjs tools.test.mjs workspace.test.mjs"
   }
 }
