@@ -9,6 +9,7 @@ export interface Item {
   priority: typeof priorities[number]
   reason: string
   seq: number
+  origin?: string
   replaces?: string
 }
 export interface Step {
@@ -44,7 +45,8 @@ export function addItem(items: Item[], input: Item, replace = false): Item[] {
   const {kind,priority,seq} = input
   if (!kinds.includes(kind) || !priorities.includes(priority) || !Number.isSafeInteger(seq) || seq < 0)
     throw Error('请检查需求类别、重要性和来源')
-  const next = {id:id(input.id), kind, text:line(input.text,'text'), priority, reason:line(input.reason,'reason'), seq}
+  const next = {id:id(input.id), kind, text:line(input.text,'text'), priority, reason:line(input.reason,'reason'), seq,
+    ...(input.origin ? {origin:input.origin} : {})}
   const old = items.find(i=>i.id === next.id)
   const same = items.find(i=>i.text === next.text && i.id !== next.id)
   if (same) {
@@ -58,8 +60,9 @@ export function addItem(items: Item[], input: Item, replace = false): Item[] {
   if (old.kind === kind && old.text === next.text && old.priority === priority) return items
   const describe = (i: Item) => [i.kind,i.priority,i.text].join(' / ')
   if (!replace) throw Error('冲突，保留 ' + old.id + ' 的原决定「' + describe(old) + '」，新提议「' + describe(next) + '」。请说明影响并核对是否替代')
-  if (seq <= old.seq) throw Error('替代需要更新的用户消息')
-  return items.map(i=>i === old ? {...next,replaces: describe(old) + '（事件 ' + old.seq + '）'} : i)
+  if (old.origin === next.origin && seq <= old.seq) throw Error('替代需要更新的用户消息')
+  const source = old.origin ? old.origin.slice(0,12) + '/' : ''
+  return items.map(i=>i === old ? {...next,replaces: describe(old) + '（事件 ' + source + old.seq + '）'} : i)
 }
 
 function references(values: string[], field: string): string[] {
