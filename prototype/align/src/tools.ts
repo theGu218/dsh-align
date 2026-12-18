@@ -125,7 +125,14 @@ export function installTools(ctx: any, latest: (session: Session)=>Turn, trusted
             }
           }
           versions.set(session,view.version)
-          if (d.name==='align_plan' && !view.run && !discussionOnly(view))
+          if (d.name==='align_plan' && discussionOnly(view)) {
+            const questions=view.items.filter(i=>i.kind==='待确认').map(i=>i.text)
+            const outline=view.steps.map((step,i)=>(i+1)+'. '+step.title)
+            const message=['讨论草案已保存。用日常语言简述已知边界和以下步骤，不催开工。',...outline]
+            if (questions.length) message.push('待确认：'+questions.join('、')+'。只问最关键的一件事。')
+            return {ok:true,message:message.join('\n')}
+          }
+          if (d.name==='align_plan' && !view.run)
             return {ok:true,message:'已记录。请直接复制下面的 Markdown 代码块展示给用户，不改写块内的字句。末句写在块外。\n~~~text\n' + proposal(view)+'\n~~~'}
           const passed = d.name!=='align_check' || !!view.run?.completed.includes(args.step)
           return {ok:passed,message:describe(view,true,session,latest)}

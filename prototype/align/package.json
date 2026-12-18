@@ -1,6 +1,6 @@
 {
   "name": "@thegu218/dsh-align",
-  "version": "0.0.0-stage-d.1",
+  "version": "0.0.0-stage-d.2",
   "description": "DSH Align 隔离评估版，先核对需求，再按授权逐步执行和验收",
   "private": true,
   "type": "module",

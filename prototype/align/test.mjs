@@ -8,6 +8,14 @@ const A = text => ({type:'assistant/message',data:{message:{content:[{type:'text
 const plan = '只把 draft.md 的 Alpha 改成 Beta。先读文件，改完再核对，其他文件不动。'
 const edit = { file_path:'draft.md',old_string:'Alpha',new_string:'Beta' }
 
+test('D 构思时优先问使用结果，用户没主意时给可撤回的建议，完整方案复述无需查文件',()=>{
+  const hint=text=>host(U(text)).sections.get('align-turn').text()
+  assert.match(hint('我想做个仪表盘，偶尔要通宵用。'),/使用场景/)
+  assert.match(hint('这个我也不知道，你建议呢？'),/默认建议/)
+  assert.match(hint('这个回合仅讨论。请展示以下完整计划。'),/不调用工具/)
+  assert.doesNotMatch(hint('想做的都确定了，请开始执行。'),/使用场景/)
+})
+
 test('D 安装包与临时插件无论谁先加载，优先队列的停止消息都能撤销待派发的编辑',async()=>{
   for(const pluginFirst of [true,false]) {
     const stack=[]

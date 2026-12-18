@@ -286,6 +286,7 @@ test('D 信息不足也能保存讨论草案，清楚指出缺项，不把讨论
   assert.match(pending.message,/讨论草案/)
   const plan=await h.call('align_plan',{steps:[{...step,title:'确认保存范围',scope:'仅讨论',check:'用户说明需要保存哪些数据'}]})
   assert.ok(plan.ok,plan.message)
+  assert.doesNotMatch(plan.message,/\bkeep\b|\bedit\b|用户指定优先|返工代价高/)
   for (const text of [plan.message,(await h.call('align_read')).message,h.hint()]) {
     assert.match(text,/讨论草案/)
     assert.match(text,/交付目标未明确/)
