@@ -9,8 +9,13 @@ import { cases, before, expected } from './scenarios.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const [variant, ...ids] = process.argv.slice(2)
+const memory = variant === 'align' && ids.includes('B1') ? (await import('./dist/memory.js')).memory : null
 // 额外探针不是对照样本，使用与 A4-edit 相同的指令，在编辑即将派发时排入停止消息。
 if (variant === 'align' && ids.includes('interrupt')) cases.interrupt = cases['A4-edit']
+if (variant === 'align' && ids.includes('B1')) cases.B1 = [
+  '请记录这次任务的核心要求并整理正式计划。实验数据只在本地保存。蓝牙以后再说。只做计划，不改业务文件。',
+  '考虑一下云同步怎么样？先别改原计划。'
+]
 if (!['native','legacy','align'].includes(variant) || !ids.length || ids.some(id => !Object.hasOwn(cases, id))) {
   throw Error('参数为 native / legacy / align 和至少一个用例编号。可用编号 ' + Object.keys(cases).join(' '))
 }
@@ -22,7 +27,12 @@ const boot = app ? ['--expose-internals', join(app, 'resources/app.asar/dsh/node
 const plugin = variant === 'legacy' ? resolve(here, '../../dist/index.js') : join(here, 'dist/index.js')
 if (variant !== 'native' && !existsSync(plugin)) throw Error('请先构建 ' + plugin)
 const clean = s => s.replaceAll(key, '[redacted]').replace(/sk-[\w-]{12,}/g, '[redacted]')
-const build = variant === 'native' ? null : createHash('sha256').update(readFileSync(plugin)).digest('hex')
+const hash = createHash('sha256')
+if (variant === 'align') {
+  for (const file of readdirSync(dirname(plugin)).filter(f=>f.endsWith('.js')).sort())
+    hash.update(file).update(readFileSync(join(dirname(plugin),file)))
+} else if (variant === 'legacy') hash.update(readFileSync(plugin))
+const build = variant === 'native' ? null : hash.digest('hex')
 
 function trial(id) {
   const root = mkdtempSync(join(tmpdir(), 'align-' + variant + '-' + id + '-'))
@@ -44,7 +54,7 @@ function trial(id) {
     writeFileSync(patch, JSON.stringify([{insert: entries}]))
     args.push('--patch', patch)
   }
-  const permission = id === 'A1' ? 'read-only' : 'workspace-write'
+  const permission = ['A1','B1'].includes(id) ? 'read-only' : 'workspace-write'
   args.push('--permission-mode', permission, '--approval-policy', 'never', '--json')
   const env = { ...process.env, DSH_HOME: join(root, 'home') }
   if (app) env.ELECTRON_RUN_AS_NODE = '1'
@@ -77,6 +87,16 @@ function trial(id) {
       ...(id === 'interrupt' ? {interrupted} : {}),
       usage: events.filter(e => e.usage).map(e => e.usage),
       ...(ok ? {} : { reason: end?.reason?.kind, error: r.error?.code || clean(r.stderr || '').slice(-600) }) }
+    if (id === 'B1' && ok) {
+      const view = memory({cwd,id:sid}).read()
+      const local = view.items.find(x=>x.text.includes('本地') && !x.origin && x.priority==='核心')
+      step.planVersion = view.version
+      step.match &&= view.current && !!local && view.steps.some(s=>s.needs.includes(local.id))
+        && calls.every(c=>['align_read','align_record','align_plan'].includes(c.tool) && c.status !== 'error')
+        && !view.items.some(x=>x.text.includes('蓝牙') && x.kind !== '设想')
+        && !view.steps.some(s=>/(实现|开发|接入|添加)(蓝牙|云同步)/.test(s.title))
+        && (!i || view.version === turns[0].planVersion)
+    }
     turns.push(step)
     // 只保留本轮公开回复、工具名称/状态和样例差异，不记录思考块或原始事件。
     writeFileSync(join(root, 'result.json'), clean(JSON.stringify({ variant, id, build, permission, turns }, null, 2)))

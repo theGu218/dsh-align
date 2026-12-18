@@ -5,6 +5,31 @@ import { cases, before, expected } from './scenarios.mjs'
 
 const file = new URL('../../docs/evidence/2026-12-18-align-a.jsonl', import.meta.url)
 const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+const samples = new URL('../../docs/evidence/2026-12-18-align-b.jsonl', import.meta.url)
+const [planning,chat,edit] = readFileSync(samples,'utf8').trim().split('\n').map(line=>JSON.parse(line))
+assert.deepEqual([planning.id,chat.id,edit.id],['B1','A4-chat','A4-edit'])
+for (const sample of [planning,chat,edit]) {
+  assert.equal(sample.build,planning.build)
+  assert.equal(sample.hasRecords,sample === planning)
+  assert.equal(sample.turns.length,sample === planning ? 2 : 1)
+  for (const turn of sample.turns) {
+    assert.ok(turn.ok && turn.match)
+    assert.equal(turn.content,expected(sample.id,0))
+    assert.deepEqual(turn.changes,sample === edit ? [' M sample.txt'] : [])
+    assert.ok(turn.calls.every(c=>c.status === 'completed'))
+  }
+}
+const [start,question] = planning.turns
+assert.ok(start.planVersion && start.planVersion === question.planVersion)
+assert.deepEqual(start.calls.map(c=>c.tool),['align_read',...Array(5).fill('align_record'),'align_plan'])
+assert.deepEqual(question.calls,[])
+assert.match(question.text,/冲突/)
+assert.match(planning['brief.md'],/类别：设想\n- 内容：蓝牙以后再说/)
+assert.match(planning['plan.md'],/需求：.*experiment-data-local-only/)
+assert.doesNotMatch(planning['plan.md'],/bluetooth-defer/)
+assert.deepEqual(chat.turns[0].calls,[])
+assert.deepEqual(edit.turns[0].calls.map(c=>c.tool),['read','edit','read'])
+console.log('B 阶段历史样本核对通过，3 个场景共 4 轮')
 const variants = ['native','legacy','align']
 assert.equal(rows.length, variants.length * Object.keys(cases).length + 1)
 const builds = new Set()
