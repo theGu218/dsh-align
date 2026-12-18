@@ -39,6 +39,13 @@ test('内容验收逐项区分通过、失败、未验证，范围无误不能�
   assert.match(checks[0].evidence,/sha256/)
 })
 
+test('真实 DSH 的读回提示可以核对，额外语义仍保留为未验证',async()=>{
+  const cwd=folder()
+  writeFileSync(join(cwd,'sample.txt'),'Hello\nkeep this line\n')
+  const results=await verify(cwd,{scope:'sample.txt',check:'读回文件核对：包含「Hello」；不含「Helo」；运行一晚后包含「Hello」'})
+  assert.deepEqual(results.map(r=>r.status),['通过','通过','未验证'])
+})
+
 test('仅显式信任的测试能执行，保留退出码，输出不落盘，无测试不能算通过',async()=>{
   const cwd=folder()
   const name='check.test.mjs'

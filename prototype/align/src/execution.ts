@@ -32,14 +32,28 @@ export interface Run {
 }
 
 export function proposal(view: View) {
+  const items = view.items.filter(commitment).map(i=>i.text)
   return [
-    '目标和要求：' + view.items.filter(commitment).map(i=>i.text).join('、'),
+    '目标和要求：' + items.filter(text=>!items.some(other=>other!==text && other.includes(text))).join('、'),
     '只改下列文件，其他文件不动。',
     ...view.steps.map((s,i)=>(i+1) + '. ' + s.title + '（' + s.scope + '），验收：' + s.check)
   ].join('\n')
 }
 
-const compact = (s:string)=>s.replace(/[\s*\x60]/g,'')
+// 只在叙述文字中容许少量虚词差异。文件名、验收字面值和步骤顺序仍逐项核对。
+function displayed(view:View,answer:string) {
+  const text=answer.replace(/\*\*|\x60/g,'').replace(/\r/g,'').replace(/。现在开始吗[?？]$/,'')
+  const lines=text.slice(text.lastIndexOf('目标和要求：')).split('\n').map(s=>s.trim()).filter(Boolean)
+  const prose=(s:string)=>s.replace(/\s/g,'').replaceAll('中的','的').replace(/[,，、；。]|(?<=步)都/g,'').replaceAll('并且','且')
+  if (!lines[0]?.startsWith('目标和要求：') || lines[1]!=='只改下列文件，其他文件不动。') return false
+  const intro=prose(lines[0]).replaceAll('再把','把')
+  if (view.items.filter(commitment).some(i=>!intro.includes(prose(i.text).replaceAll('再把','把')))) return false
+  return view.steps.every((step,i)=>{
+    const line=lines[i+2]?.replace(/[。]$/,'')
+    const end='（'+step.scope+'），验收：'+step.check
+    return line?.endsWith(end) && prose(line.slice(0,-end.length))===prose((i+1)+'. '+step.title)
+  })
+}
 const paused = (text:string)=>/暂停|先等等|停一下|停止|先别|别动|不要执行|禁止修改/.test(text)
 
 function ensureCurrent(view: View) {
@@ -62,7 +76,7 @@ export function start(cwd:string, view:View, turn:Turn, trusted:string[]): Run {
     return {...old,seq:turn.seq,blocked:undefined}
   }
   if (!turn.approved || turn.responseSeq === undefined || turn.responseSeq <= view.proposed!
-    || !compact(turn.previous).includes(compact(proposal(view))))
+    || !displayed(view,turn.previous))
     throw Error('缺少本会话已展示计划及其开工答复。先用 align_read 核对展示内容')
   if (old) throw Error('本版已有执行进度。核对变化后由用户明确说“恢复执行”')
   for (const step of view.steps) {
@@ -109,6 +123,9 @@ export function beforeWrite(cwd:string, view:View, turn:Turn, name:string, args:
   let content:string
   if (name==='edit') {
     const from=args.old_string, to=args.new_string
+    const exact=/(?:把|将)\s*([^\s]+?)\s*(?:中|里)?的\s*([\p{L}\d_-]+)\s*(?:改成|改为|替换为)\s*([\p{L}\d_-]+)/u.exec(step.title)
+    if (exact && (exact[1]!==step.scope || exact[2]!==from || exact[3]!==to))
+      throw Error('只允许计划中点名的文字替换')
     if (!existsSync(path) || args.replace_all || !from || typeof from!=='string' || typeof to!=='string' || from===to)
       throw Error('需要唯一的旧内容和明确的替换内容')
     const old=readText(path)

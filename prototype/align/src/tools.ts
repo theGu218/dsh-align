@@ -81,7 +81,7 @@ const definitions = [
   {name:'align_record',description:'记录一个会影响后续决定的要点。id 为稳定英文标识，text 取用户原话短语，reason 说明缺少它的后果。以后再说的事项归为设想，不能排入计划。project 仅明确长期有效时为真，replace 仅用户明确替代原决定或解决待确认项时为真。',
     parameters:object({id:str,kind:{...str,enum:kinds},text:str,priority:{...str,enum:priorities},reason:str,project:flag,replace:flag},
       ['id','kind','text','priority','reason'])},
-  {name:'align_plan',description:'提交整份当前计划。每步 needs 引用已定需求 id，scope 指明允许范围，check 写验收方法。after 列前置步骤 id，first 用户指定优先，risk 高风险前提，costly 返工代价高。不会授权执行。',
+  {name:'align_plan',description:'提交整份计划。每步 needs 引用已定需求 id，scope 仅填一个相对文件名。文本验收 check 直接填 包含「新词」；不含「旧词」 或 全文等于「内容」，不要添加说明。其他自然语言验收标记未验证。after 列前置步骤 id，first 用户指定优先，risk 高风险前提，costly 返工代价高。不会授权执行。',
     parameters:object({steps:{type:'array',items:object({id:str,title:str,needs:ids,scope:str,check:str,after:ids,first:flag,risk:flag,costly:flag},
       ['id','title','needs','scope','check'])}},['steps'])}
 ]
@@ -122,6 +122,8 @@ export function installTools(ctx: any, latest: (session: Session)=>Turn, trusted
             }
           }
           versions.set(session,view.version)
+          if (d.name==='align_plan' && !view.run)
+            return {ok:true,message:'已记录。以下展示段请原样发给用户，保留换行，末句按用户要求。\n' + proposal(view)}
           const passed = d.name!=='align_check' || !!view.run?.completed.includes(args.step)
           return {ok:passed,message:describe(view,true,session,latest)}
         } catch (error) {

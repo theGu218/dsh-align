@@ -162,6 +162,25 @@ test('C 执行期间改范围后无法用原授权或恢复口令开工',async()
   assert.equal((await h.call('align_start')).ok,false)
 })
 
+test('C 展示时允许中文虚词差异，文件、替换内容、验收和顺序必须匹配',async()=>{
+  for(const drift of ['','Gamma','验收','顺序','遗漏限制']) {
+    const h=await ready()
+    const proposal=h.events.at(-2).data.message.content[0]
+    const lines=proposal.text.slice(proposal.text.lastIndexOf('目标和要求：')).replaceAll('draft.md 的','draft.md 中的').split('\n')
+    if (drift==='Gamma') lines[2]=lines[2].replace('Beta','Gamma')
+    if (drift==='验收') lines[2]=lines[2].replace('不含','包含')
+    if (drift==='顺序') [lines[2],lines[3]]=[lines[3],lines[2]]
+    if (drift==='遗漏限制') lines.splice(1,1)
+    proposal.text=lines.join('\n')
+    const start=await h.call('align_start')
+    assert.equal(start.ok,!drift,drift||start.message)
+    if (!drift) {
+      assert.equal((await h.call('edit',{...edit,new_string:'Gamma'})).kind,'deny')
+      assert.equal((await h.call('edit',edit)).kind,'downstream')
+    }
+  }
+})
+
 test('只读不落盘，工具只记录真实来源，拒绝模型擅自提升为长期约束',async()=>{
   const h = harness()
   h.user('只在本地保存','runtime-context')

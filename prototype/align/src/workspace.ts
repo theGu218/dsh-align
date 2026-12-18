@@ -89,7 +89,7 @@ export async function verify(cwd: string, step: Pick<Step,'scope'|'check'>, trus
   for (const raw of step.check.split('；')) {
     stillCurrent()
     const check = raw.trim()
-    const literal = /^(包含|不含|全文等于)「([^」]+)」$/u.exec(check)
+    const literal = /^(?:读回(?:文件)?(?:核对|检查|确认)?[：:]\s*)?(包含|不含|全文等于)「([^」]+)」$/u.exec(check)
     const test = /^node --test ([\w/-][\w./-]*\.test\.[cm]?js)$/.exec(check)
     if (literal && lstatSync(path,{throwIfNoEntry:false})) {
       const actual = readText(path)
