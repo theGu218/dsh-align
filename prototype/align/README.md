@@ -1,8 +1,8 @@
-# DSH Align · D 阶段隔离评估版
+# DSH Align · 技术与复测说明
 
-当前包标记为私有，仅用于临时安装验证。请在项目仓库的 `prototype/align` 下查阅本页的相对链接。[D 阶段复测记录](../../docs/evidence/2026-12-18-align-d.md)提供同场景对照、未覆盖范围及发布评估结论。
+[安装指南](../../README.md)适用于公开的 `@thegu218/dsh-align`。本目录保留独立开发脚本，实际发布包由仓库根目录构建。[D 阶段复测记录](../../docs/evidence/2026-12-18-align-d.md)提供同场景对照、未覆盖范围及发布评估结论。
 
-用于验证[设计稿第 6 节](../../docs/superpowers/specs/2026-12-18-dsh-plan-md-2-design.md)的对话、计划、执行与验收。可查阅 [A 阶段对照](../../docs/evidence/2026-12-18-align-a.md)、[B 阶段复测](../../docs/evidence/2026-12-18-align-b.md)和 [C 阶段执行记录](../../docs/evidence/2026-12-18-align-c.md)。原型不进入根包构建，不修改日常 DSH 配置，不迁移 v1.3.1 数据。
+用于验证[设计稿第 6 节](../../docs/superpowers/specs/2026-12-18-dsh-plan-md-2-design.md)的对话、计划、执行与验收。可查阅 [A 阶段对照](../../docs/evidence/2026-12-18-align-a.md)、[B 阶段复测](../../docs/evidence/2026-12-18-align-b.md)和 [C 阶段执行记录](../../docs/evidence/2026-12-18-align-c.md)。隔离测试不修改日常 DSH 配置，不迁移 v1.3.1 数据。
 
 ## 从一句要求到一份计划
 
@@ -53,7 +53,7 @@
 
 ```powershell
 npm --prefix prototype/align test
-npm --prefix prototype/align run test:pack
+npm run test:pack
 node prototype/align/audit.mjs
 ```
 

@@ -7,15 +7,16 @@ import { createHash } from 'node:crypto'
 
 // 从实际安装位置按包名导入，防止本地 dist 或根包碰巧掩盖漏装文件。
 const npmCli=process.env.npm_execpath
-if (!npmCli) throw Error('请用 npm --prefix prototype/align run test:pack')
+if (!npmCli) throw Error('请用 npm run test:pack')
 const profile=mkdtempSync(join(tmpdir(),'dsh-align-pack-'))
 function npm(cwd,...args) {
   return execFileSync(process.execPath,[npmCli,...args],{cwd,encoding:'utf8',windowsHide:true})
 }
 const [archive]=JSON.parse(npm(process.cwd(),'pack','--json','--ignore-scripts','--pack-destination',profile))
 assert.equal(archive.name,'@thegu218/dsh-align')
-const expected=['package.json','LICENSE','README.md','cordis.patch.yml','locale/zh.json','icon.svg',
-  ...['index','tools','planning','memory','execution','workspace'].map(n=>'dist/'+n+'.js')]
+assert.equal(archive.version,JSON.parse(readFileSync('package.json','utf8')).version)
+const expected=['package.json','LICENSE','README.md','cordis.patch.yml','locale/zh.json','locale/en.json','icon.svg',
+  ...['index','tools','planning','memory','execution','workspace'].map(n=>'dist/align/'+n+'.js')]
 assert.deepEqual(archive.files.map(f=>f.path).sort(),expected.sort())
 const tar=join(profile,archive.filename)
 writeFileSync(join(profile,'package.json'),JSON.stringify({private:true,type:'module'}))
@@ -23,10 +24,17 @@ npm(profile,'install','--offline','--ignore-scripts','--no-audit','--no-fund',ta
 const dir=join(profile,'node_modules',archive.name)
 const read=f=>readFileSync(join(dir,f),'utf8')
 const manifest=JSON.parse(read('package.json'))
-assert.equal(manifest.private,true)
+assert.notEqual(manifest.private,true)
+assert.equal(manifest.publishConfig.access,'public')
+assert.ok(manifest.keywords.includes('dsh-plugin'))
+assert.equal(manifest.repository.url,'git+https://github.com/theGu218/dsh-align.git')
+assert.equal(manifest.main,manifest.exports['.'])
+assert.equal(manifest.main,'./dist/align/index.js')
+assert.ok(read('README.md').includes('@thegu218/dsh-align@'+archive.version))
 assert.equal(manifest.dsh.bundle.patch,'./cordis.patch.yml')
 assert.ok(read('cordis.patch.yml').includes("name: '@thegu218/dsh-align'"))
 assert.ok(JSON.parse(read('locale/zh.json')).meta.title.includes('Align'))
+assert.ok(JSON.parse(read('locale/en.json')).meta.title.includes('Align'))
 assert.ok(read('icon.svg').includes('<svg'))
 const script=join(profile,'probe.mjs')
 writeFileSync(script,[

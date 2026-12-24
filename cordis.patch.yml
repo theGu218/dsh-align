@@ -1,4 +1,4 @@
 - insert:
-    - id: plan-md
-      name: '@thegu218/dsh-plan-md'
+    - id: dsh-align
+      name: '@thegu218/dsh-align'
       config: {}

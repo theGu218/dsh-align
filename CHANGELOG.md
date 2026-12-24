@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## DSH Align 0.1.0 · 2026-12-25
+
+- 首次以 [`@thegu218/dsh-align`](https://www.npmjs.com/package/@thegu218/dsh-align) 公开分发。延续 D 阶段试用范围，不改变运行逻辑。
+- 仓库根目录提供新版入口、DSH 插件清单和中文简介，方便插件目录识别。Windows 与 Ubuntu 均检查实际发布包的离线安装。
+- 旧包 `@thegu218/dsh-plan-md` 保持可安装，不自动升级、不迁移 `.planmd/`。请使用独立配置试用新包。
+
 ## [DSH Align 0.0.0-stage-d.2](https://github.com/theGu218/dsh-align/releases/tag/align-v0.0.0-stage-d.2) · GitHub 预发布 · 2026-12-18
 
 本次提供通过 D 阶段复测的安装包和 SHA-256 校验文件，保留 npm 私有标记。仅供临时工作区试用。

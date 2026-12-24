@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, 'codex/align-*']
+    tags: ['align-v*']
   pull_request:
 
 jobs:
@@ -22,36 +23,22 @@ jobs:
         run: npm ci
       - name: Type check
         run: npm run check
-      - name: Build + plan tests
+      - name: 运行 Align 和旧版回归测试
         run: npm test
-      - name: 构建并测试 Align 原型
-        run: npm --prefix prototype/align test
-      - name: 隔离安装 Align 测试包并核对入口
-        run: npm --prefix prototype/align run test:pack
       - name: 复核 Align 历史样本
         run: node prototype/align/audit.mjs
 
   pack:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dev deps
-        run: npm ci
-      - name: Build + pack
-        run: |
-          npm run build
-          npm pack --pack-destination "$RUNNER_TEMP"
-      - name: Install tarball + verify entry
-        run: |
-          mkdir -p "$RUNNER_TEMP/installcheck"
-          cd "$RUNNER_TEMP/installcheck"
-          npm init -y >/dev/null
-          npm install "$RUNNER_TEMP"/thegu218-dsh-plan-md-*.tgz --no-audit --no-fund
-          printf "import * as m from '@thegu218/dsh-plan-md'\nif (typeof m.apply !== 'function' || m.name !== 'dsh-plan-md') { console.error('entry export missing'); process.exit(1) }\nconsole.log('pack entry ok')\n" > check.mjs
-          node check.mjs
-          test -f node_modules/@thegu218/dsh-plan-md/cordis.patch.yml
-          test -f node_modules/@thegu218/dsh-plan-md/locale/zh.json
-          test -f node_modules/@thegu218/dsh-plan-md/icon.svg
+      - run: npm ci
+      - name: 隔离安装根目录的 Align 发布包并验证入口
+        run: npm run test:pack

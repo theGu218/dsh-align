@@ -1,8 +1,8 @@
 {
-  "name": "@thegu218/dsh-plan-md",
-  "version": "1.3.1",
+  "name": "@thegu218/dsh-align",
+  "version": "0.1.0",
   "type": "module",
-  "description": "DeepSeek Harness 执行合同插件：先澄清、再计划、用户批准后分块执行，每块自验对照 plan.md；w4 用户核心要求锁定，证据分级，偏航暂停。",
+  "description": "DSH Align 为 DeepSeek Harness 提供需求澄清、优先级规划和逐步验收。用户明确开工后再执行，仅供隔离试用。",
   "license": "MIT",
   "author": "theGu218",
   "repository": {
@@ -17,11 +17,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node --test tests/plan/contract.test.mjs tests/plan/format.test.mjs tests/plan/store.test.mjs tests/plan/state.test.mjs tests/plan/tools.test.mjs tests/plan/index.test.mjs tests/plan/legacy.test.mjs tests/plan/preflight.test.mjs tests/plan/scope.test.mjs",
-    "prepublishOnly": "npm run build"
+    "build": "tsc -p prototype/align/tsconfig.json --outDir dist/align",
+    "check": "tsc --noEmit -p prototype/align/tsconfig.json && tsc --noEmit -p tsconfig.json",
+    "test": "npm --prefix prototype/align test && npm run test:legacy",
+    "test:legacy": "tsc -p tsconfig.json && node --test tests/plan/contract.test.mjs tests/plan/format.test.mjs tests/plan/store.test.mjs tests/plan/state.test.mjs tests/plan/tools.test.mjs tests/plan/index.test.mjs tests/plan/legacy.test.mjs tests/plan/preflight.test.mjs tests/plan/scope.test.mjs",
+    "test:pack": "npm run build && node prototype/align/pack-test.mjs",
+    "prepack": "npm run build"
   },
   "keywords": [
     "deepseek",
@@ -29,25 +30,26 @@
     "dsh",
     "dsh-plugin",
     "cordis",
-    "plan",
+    "dsh-align",
+    "ai-agent",
     "planning",
-    "execution-contract",
-    "plan-md",
-    "计划",
-    "执行合同"
+    "requirements",
+    "human-in-the-loop",
+    "需求澄清",
+    "任务规划"
   ],
+  "main": "./dist/align/index.js",
   "exports": {
-    ".": "./dist/index.js",
+    ".": "./dist/align/index.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
-    "dist",
+    "dist/align/*.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "CHANGELOG.md",
     "LICENSE"
   ],
   "dsh": {
